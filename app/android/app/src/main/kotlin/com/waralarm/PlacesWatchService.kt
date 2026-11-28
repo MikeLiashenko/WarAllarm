@@ -198,6 +198,10 @@ class PlacesWatchService : Service() {
 
         updateWatch(lines.joinToString("\n") + " · зона ${radius.roundToInt()} км")
         Widgets.store(this, places.firstOrNull(), targets, radius, alarms, ball)
+        if (Widgets.hasMaps(this)) {
+            val (r, w) = alarms ?: (Live.officialAlarms() ?: (emptyMap<String, String>() to emptyMap()))
+            Widgets.refreshMaps(this, MapRender.Data(targets, r, w, Live.since(), places.firstOrNull()))
+        }
     }
 
     // ── Notifications ───────────────────────────────────────────────────────

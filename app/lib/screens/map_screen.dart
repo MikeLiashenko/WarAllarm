@@ -21,7 +21,6 @@ import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 import '../widgets/responsive.dart';
 import '../services/local_store.dart';
-import '../data/oblast_lookup.dart';
 import '../domain/situation.dart' show placeThreats;
 import '../widgets/map3d.dart';
 import '../widgets/raion_history_sheet.dart';
@@ -103,10 +102,6 @@ class _MapScreenState extends State<MapScreen> {
     final pad = MediaQuery.paddingOf(context);
     final phone = Responsive.useBottomNav(context);
     // 🔴 «Наша тривога»: райони, де WarAlarm зараз бачить ціль, і мої місця, де спрацювала наша тривога.
-    final smartRaions = <String>{
-      for (final t in data.targets)
-        if (!t.down && !t.launch && !t.approx && !t.forecast) ?OblastLookup.raions.nameAt(t.lat, t.lon),
-    };
     final radius = settings.alarmRadiusKm;
     final smartPlaces = [
       for (final pl in data.alarmPlaces)
@@ -197,7 +192,6 @@ class _MapScreenState extends State<MapScreen> {
                       raionSince: data.raionSince,
                       oblastSince: data.oblastSince,
                       satellite: _sat,
-                      smartRaions: smartRaions,
                       smartPlaces: smartPlaces,
                       onRaionTap: (r, la, lo) => showRaionHistory(context, r, la, lo),
                       insets: EdgeInsets.fromLTRB(

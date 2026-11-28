@@ -87,13 +87,9 @@ class MapLegend extends StatelessWidget {
                 Container(
                   width: 18,
                   height: 12,
-                  decoration: BoxDecoration(
-                    color: const Color(0x1AFF3B30),
-                    border: Border.all(color: const Color(0xFFFF3B30), width: 1.5),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
+                  decoration: BoxDecoration(color: const Color(0x4DFF3B30), borderRadius: BorderRadius.circular(6)),
                 ),
-                'Наша тривога: тут WarAlarm бачить ціль'),
+                'Наша тривога: тут зараз небезпечно — краще не їхати й не ходити'),
             row(const Icon(Icons.circle, size: 12, color: Color(0xFFFF3B30)), 'Наша тривога у твоєму місці'),
             Padding(
               padding: const EdgeInsets.only(top: 2),

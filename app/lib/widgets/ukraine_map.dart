@@ -52,19 +52,6 @@ int alarmBucket(int sinceMs, int nowMs) {
   return m < 30 ? 0 : m < 120 ? 1 : m < 360 ? 2 : 3;
 }
 
-/// Dashed outline (for «our alarm» raions).
-Path _dashed(Path src, double dash, double gap) {
-  final out = Path();
-  for (final m in src.computeMetrics()) {
-    var d = 0.0;
-    while (d < m.length) {
-      out.addPath(m.extractPath(d, math.min(d + dash, m.length)), Offset.zero);
-      d += dash + gap;
-    }
-  }
-  return out;
-}
-
 /// Fit the geographic bounds into [size] preserving the lon/lat aspect, so the
 /// projection matches the oblast polygons exactly (the country is drawn from
 /// them — no separate silhouette that could drift out of alignment).
@@ -243,14 +230,11 @@ class _BasePainter extends CustomPainter {
     required this.dark,
     required this.sink,
     this.satellite = false,
-    this.smartRaions = const {},
   });
 
   final _BaseGeo geo;
   /// 🛰 Satellite under the map: no land fill (the imagery is the land).
   final bool satellite;
-  /// 🔴 «Our» alarm: raions (normalized names) where WarAlarm sees a live target now.
-  final Set<String> smartRaions;
   final double scale, tx, ty;
   final Map<String, String> oblastWhole, raionLevels;
   final EdgeInsets insets;
@@ -330,20 +314,6 @@ class _BasePainter extends CustomPainter {
           ..strokeWidth = 0.5 * px
           ..strokeJoin = StrokeJoin.round
           ..color = const Color(0xFF8296B4).withValues(alpha: 0.28));
-    // 🔴 «Our» alarm: raions where WarAlarm sees a target now — red dashed outline.
-    if (smartRaions.isNotEmpty) {
-      for (final (name, path) in geo.raionPaths) {
-        if (!smartRaions.contains(_MapPainter._napo(name))) continue;
-        canvas.drawPath(path, Paint()..color = const Color(0xFFFF3B30).withValues(alpha: 0.10));
-        canvas.drawPath(
-            _dashed(path, 7 * px, 4 * px),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.2 * px
-              ..strokeCap = StrokeCap.round
-              ..color = const Color(0xFFFF3B30).withValues(alpha: 0.95));
-      }
-    }
     // Oblast borders (also the country outline — the outer edges).
     canvas.drawPath(
         geo.land,
@@ -453,8 +423,7 @@ class _BasePainter extends CustomPainter {
       old.dark != dark ||
       !mapEquals(old.oblastWhole, oblastWhole) ||
       !mapEquals(old.raionLevels, raionLevels) ||
-      old.satellite != satellite ||
-      !setEquals(old.smartRaions, smartRaions);
+      old.satellite != satellite;
 }
 
 /// Full custom-painted Ukraine threat map — Ukraine silhouette, tiered cities,
@@ -484,7 +453,7 @@ class UkraineMap extends StatefulWidget {
     this.raionSince = const {},
     this.oblastSince = const {},
     this.satellite = false,
-    this.smartRaions = const {},
+    this.dangerZones = true,
     this.smartPlaces = const [],
     this.onRaionTap,
   });
@@ -497,9 +466,10 @@ class UkraineMap extends StatefulWidget {
   /// 🛰 Satellite imagery instead of our land fill (borders, alarms, targets stay on top).
   final bool satellite;
 
-  /// 🔴 «Our» smart alarm: raions with a live target (red dashed) and the user's places
-  /// where WarAlarm's own alarm is on (pulsing red marker + alarm radius).
-  final Set<String> smartRaions;
+  /// 🔴 «Our» smart alarm: red spots where it is dangerous right now (around each live
+  /// target and a few minutes ahead along its course) — better not to go there; and the
+  /// user's places where WarAlarm's own alarm is on (pulsing red marker + alarm radius).
+  final bool dangerZones;
   final List<({double lat, double lon, String name, double radiusKm})> smartPlaces;
 
   /// Tap on a raion (no target under the finger): its name and the tap point.
@@ -733,9 +703,8 @@ class UkraineMapState extends State<UkraineMap>
     if (_size.isEmpty || _baseBusy) return;
     final whole = _shaded(widget.oblastWhole, widget.oblastSince);
     final rai = _shaded(widget.raionLevels, widget.raionSince);
-    final smart = {for (final r in widget.smartRaions) _MapPainter._napo(r)};
     final key = (_scale, _tx, _ty, _size, widget.insets, AppColors.isDark, _interacting,
-        _levelsKey(whole), _levelsKey(rai), widget.satellite, (smart.toList()..sort()).join('|'));
+        _levelsKey(whole), _levelsKey(rai), widget.satellite);
     if (key == _baseKey) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (_interacting && _baseImg != null && now - _baseAt < 300) return;
@@ -757,7 +726,6 @@ class UkraineMapState extends State<UkraineMap>
       dark: AppColors.isDark,
       sink: _labels,
       satellite: widget.satellite,
-      smartRaions: smart,
     ).paint(c, _size);
     final pic = rec.endRecording();
     pic.toImage((_size.width * ratio).ceil(), (_size.height * ratio).ceil()).then((img) {
@@ -883,6 +851,7 @@ class UkraineMapState extends State<UkraineMap>
                     sat: widget.satellite ? SatTiles.instance : null,
                     dpr: MediaQuery.devicePixelRatioOf(context),
                     smartPlaces: widget.smartPlaces,
+                    dangerZones: widget.dangerZones,
                   ),
                   );
                 },
@@ -1006,8 +975,10 @@ class _MapPainter extends CustomPainter {
     this.sat,
     this.dpr = 2,
     this.smartPlaces = const [],
+    this.dangerZones = true,
   });
 
+  final bool dangerZones;
   final SatTiles? sat;
   final double dpr;
   final List<({double lat, double lon, String name, double radiusKm})> smartPlaces;
@@ -1090,6 +1061,8 @@ class _MapPainter extends CustomPainter {
           Paint()..filterQuality = FilterQuality.low);
       canvas.restore();
     }
+    // --- 🔴 «Our» smart alarm: red spots where it is dangerous NOW (better not to go there) ---
+    if (dangerZones && !dimTargets) _drawDanger(canvas, size, fit);
     // --- 🔴 «Our» smart alarm at the user's places: pulsing red marker + alarm radius ---
     for (final pl in smartPlaces) {
       const red = Color(0xFFFF3B30);
@@ -1398,6 +1371,49 @@ class _MapPainter extends CustomPainter {
   }
 
   _Fit _fit(Size size) => _geoFit(size, insets);
+
+  /// How far around a target it is dangerous (km): ballistics hit hard and fast, a drone less so.
+  static double _dangerKm(MapTarget t) => switch (iconKey(t.cat, t.label)) {
+        'balist' => 20,
+        'missile' || 'banderol' => 15,
+        'shahed_jet' => 12,
+        'kab' => 10,
+        'fpv' => 5,
+        _ => 10,
+      };
+
+  /// 🔴 Danger spots: around each live target and ~4 min ahead along its course, drawn in one
+  /// layer so overlapping spots don't get darker — one red «stain» where our alarm shouts.
+  void _drawDanger(Canvas canvas, Size size, _Fit fit) {
+    final live = [
+      for (final t in targets)
+        if (!t.down && !t.launch && !t.forecast && !t.approx && t.areaKm <= 0 && iconKey(t.cat, t.label) != 'avia') t,
+    ];
+    if (live.isEmpty) return;
+    const red = Color(0xFFFF3B30);
+    canvas.saveLayer(Offset.zero & size, Paint()..color = red.withValues(alpha: 0.42));
+    final fill = Paint()..color = red;
+    for (final t in live) {
+      final m = motionOf(t, nowMs);
+      final c = _toScreen(fit.project(m.lon, m.lat));
+      final e = _toScreen(fit.project(m.lon, m.lat + 1 / 111));
+      final r = math.max(16.0, _dangerKm(t) * (c - e).distance); // видно й на всю країну
+      canvas.drawCircle(c, r, fill);
+      if (m.landed || m.orbiting) continue;
+      final ah = motionOf(t, nowMs + 4 * 60000);
+      final a = _toScreen(fit.project(ah.lon, ah.lat));
+      if ((a - c).distance > r * 0.3) {
+        canvas.drawLine(
+            c,
+            a,
+            Paint()
+              ..color = red
+              ..strokeWidth = 2 * r * 0.8
+              ..strokeCap = StrokeCap.round);
+      }
+    }
+    canvas.restore();
+  }
 
   /// 🛰 Satellite tiles for the visible area (Web Mercator tiles placed by their corners —
   /// within one tile the difference to our lon/lat projection is negligible). Missing

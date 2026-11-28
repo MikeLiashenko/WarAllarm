@@ -1798,10 +1798,7 @@ async Task RunAlertsLoop(ChannelPoster? channel)
             // 🚀 Прогноз груп пуску зупиняється на межі відбою (як справжні цілі в застосунку).
             if (snap.Ok) { var alarmSnap = snap; LaunchGroups.InAlarm = (la, lo) => alarmSnap.LevelAt(la, lo) is not null; }
             AreaLog.Sync(snap, DateTime.Now); // 📈 історія тривог по районах: звірка з офіційним фідом
-            {   // ⏱ скільки триває кожна тривога — для відтінків карти в застосунку й на сайті
-                var (sr, so) = AreaLog.OpenSince();
-                MapWriter.AlertsSinceJson = System.Text.Json.JsonSerializer.Serialize(new { r = sr, o = so });
-            }
+            MapWriter.AlertsSinceJson = AlarmSince.Update(snap, DateTime.Now); // ⏱ відтінки «щойно / давно»
             activeSeeded = true;
             // 1) API: покласти тривоги у state → публікується у Firebase (state/alerts).
             MapWriter.AlertsJson = BuildAlertsJson(snap);

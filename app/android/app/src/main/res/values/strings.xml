@@ -3,4 +3,6 @@
     <string name="widget_status_desc">WarAlarm: стан і найближча ціль до твого місця</string>
     <string name="widget_small_desc">WarAlarm: стан коротко</string>
     <string name="widget_list_desc">WarAlarm: чотири найближчі цілі</string>
+    <string name="widget_map_desc">WarAlarm: карта всієї України — тривоги й цілі</string>
+    <string name="widget_oblast_desc">WarAlarm: карта моєї області — тривоги й цілі</string>
 </resources>

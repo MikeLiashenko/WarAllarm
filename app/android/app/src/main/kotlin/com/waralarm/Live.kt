@@ -78,5 +78,17 @@ object Live {
         } catch (_: Exception) { null }
     }
 
+    /** ⏱ When running alarms began: raion (normalized) → ms, and oblast polygon name → ms. */
+    fun since(): Map<String, Long> {
+        val s = getJson("$DB/state/alertsSince.json") ?: return emptyMap()
+        if (s.trim() == "null") return emptyMap()
+        return try {
+            val o = JSONObject(s); val out = mutableMapOf<String, Long>()
+            o.optJSONObject("r")?.let { r -> r.keys().forEach { k -> out[norm(k)] = r.optLong(k) } }
+            o.optJSONObject("o")?.let { r -> r.keys().forEach { k -> out[k] = r.optLong(k) } }
+            out
+        } catch (_: Exception) { emptyMap() }
+    }
+
     fun norm(s: String) = s.replace('’', '\'').replace('ʼ', '\'').replace('`', '\'').lowercase()
 }
