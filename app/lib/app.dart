@@ -10,6 +10,7 @@ import 'controllers/api_keys_controller.dart';
 import 'controllers/boom_controller.dart';
 import 'controllers/chat_controller.dart';
 import 'controllers/map_data_controller.dart';
+import 'controllers/native_sync.dart';
 import 'controllers/nav_controller.dart';
 import 'controllers/places_controller.dart';
 import 'controllers/settings_controller.dart';
@@ -86,6 +87,16 @@ class WarAlarmApp extends StatelessWidget {
             ctx.read<SettingsController>(),
             store,
           ),
+          lazy: false,
+        ),
+        // 🌙 Фонова тривога по місцях і 🏠 віджети: місця, радіус і стан — у нативну частину.
+        Provider<NativeSync>(
+          create: (ctx) => NativeSync(
+            ctx.read<MapDataController>(),
+            ctx.read<SettingsController>(),
+            ctx.read<AlarmController>(),
+          ),
+          dispose: (_, n) => n.dispose(),
           lazy: false,
         ),
         ChangeNotifierProvider<ChatController>(

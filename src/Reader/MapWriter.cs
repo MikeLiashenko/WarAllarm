@@ -25,6 +25,8 @@ public static class MapWriter
     public static string AlertsJson = "";
     // Розділення тривог по РАЙОНАХ: {"X район":"red|yellow"} — офіційні тривоги на рівні району.
     public static string RaionsJson = "";
+    /// ⏱ Початок тривог, що тривають: {"r": {район: мс}, "o": {область: мс}} (AreaLog.OpenSince).
+    public static string AlertsSinceJson = "";
     // Області, де тривога на ВСЮ область (заливаємо цілком): {"n":"red|yellow"}.
     public static string OblastWholeJson = "";
     // ☢️ Ядерна/радіаційна небезпека: {"active":bool,"msg":"…","ts":ms}. Program вмикає
@@ -229,6 +231,7 @@ public static class MapWriter
         sb.Append(",\"alerts\":").Append(AlertsJson.Length > 0 ? AlertsJson : "{}");
         // Розділення тривог: по районах + області, що горять цілком.
         sb.Append(",\"raions\":").Append(RaionsJson.Length > 0 ? RaionsJson : "{}");
+        sb.Append(",\"alertsSince\":").Append(AlertsSinceJson.Length > 0 ? AlertsSinceJson : "{}");
         sb.Append(",\"oblastWhole\":").Append(OblastWholeJson.Length > 0 ? OblastWholeJson : "{}");
         // ☢️ Ядерна/радіаційна небезпека (застосунок показує окремий екран).
         sb.Append(",\"nuclear\":").Append(NuclearJson.Length > 0 ? NuclearJson : "{\"active\":false}");

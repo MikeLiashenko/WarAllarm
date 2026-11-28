@@ -3,6 +3,9 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../controllers/native_sync.dart';
+import '../services/native_bridge.dart';
+
 import '../controllers/alarm_controller.dart';
 import '../controllers/map_data_controller.dart';
 import '../controllers/settings_controller.dart';
@@ -86,6 +89,11 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 14),
 
           if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+            _Group(
+              title: '🌙 Фонова тривога',
+              children: const [_PlacesAlarmToggle()],
+            ),
+            const SizedBox(height: 14),
             _Group(
               title: '🛰 Геопозиція у фоні',
               children: const [_BackgroundAlarmToggle()],
@@ -397,6 +405,138 @@ class _AudibilitySetting extends StatelessWidget {
 
 /// 🛰 Android background watcher: follows the phone's location and wakes you when a
 /// target comes into your zone — with the app closed, the phone locked, after a reboot.
+/// 🌙 «Фонова тривога» по моїх місцях (native PlacesWatchService): off until turned on.
+class _PlacesAlarmToggle extends StatefulWidget {
+  const _PlacesAlarmToggle();
+  @override
+  State<_PlacesAlarmToggle> createState() => _PlacesAlarmToggleState();
+}
+
+class _PlacesAlarmToggleState extends State<_PlacesAlarmToggle> {
+  BgStatus _st = const BgStatus();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final s = await NativeBridge.status();
+    if (mounted) setState(() => _st = s);
+  }
+
+  Future<void> _toggle(bool v) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final settings = context.read<SettingsController>();
+    final sync = context.read<NativeSync>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (v) {
+      final ps = sync.places();
+      if (ps.isEmpty) {
+        messenger.showSnackBar(const SnackBar(content: Text('Спершу додай місце в «Мої місця» й увімкни на ньому 🔔')));
+        setState(() => _busy = false);
+        return;
+      }
+      await NativeBridge.enable(
+          places: ps, radiusKm: settings.alarmRadiusKm, mode: settings.placesAlarmMode, official: settings.placesAlarmOfficial);
+      settings.setPlacesAlarm(true);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final st = await NativeBridge.status();
+      if (mounted && !st.battery) {
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Щоб будило вночі'),
+            content: const Text('Вимкни для WarAlarm «оптимізацію батареї» — інакше телефон може приспати фонову тривогу.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Пізніше')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Відкрити')),
+            ],
+          ),
+        );
+        if (go == true) await NativeBridge.openBatterySettings();
+      }
+      messenger.showSnackBar(SnackBar(
+        content: Text('🌙 Фонова тривога увімкнена: ${ps.length == 1 ? ps.first.name : '${ps.length} місць'} · '
+            'зона ${settings.alarmRadiusKm.round()} км'),
+      ));
+    } else {
+      await NativeBridge.disable();
+      settings.setPlacesAlarm(false);
+      messenger.showSnackBar(const SnackBar(content: Text('Фонову тривогу вимкнено')));
+    }
+    await _refresh();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsController>();
+    final status = !s.placesAlarm
+        ? 'Застосунок сам стежитиме за твоїми місцями (з 🔔) навіть закритим і вночі: ціль ближче '
+            '${s.alarmRadiusKm.round()} км чи загроза балістики — телефон загуде або запікає, доки не торкнешся. '
+            'Сповіщення — від самого WarAlarm, ntfy не потрібен.'
+        : [
+            _st.running ? '🟢 Працює' : '⏸ Не працює — торкнись перемикача ще раз',
+            if (!_st.notify) '🔕 сповіщення заборонені — дозволь у налаштуваннях телефону',
+            if (!_st.battery) '🔋 оптимізація батареї увімкнена',
+          ].join(' · ');
+    return Column(children: [
+      _ToggleRow(
+        icon: Icons.notifications_active_rounded,
+        title: 'Фонова тривога по моїх місцях',
+        subtitle: 'Будить уночі, навіть коли застосунок закритий',
+        value: s.placesAlarm,
+        onChanged: _busy ? (_) {} : _toggle,
+        accent: AppColors.threat,
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Text(status, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+      ),
+      if (s.placesAlarm) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'sound', icon: Icon(Icons.volume_up_rounded), label: Text('Звук і вібрація')),
+              ButtonSegment(value: 'vibrate', icon: Icon(Icons.vibration_rounded), label: Text('Лише вібрація')),
+            ],
+            selected: {s.placesAlarmMode},
+            onSelectionChanged: (v) => s.setPlacesAlarmMode(v.first),
+          ),
+        ),
+        _ToggleRow(
+          icon: Icons.campaign_rounded,
+          title: 'Офіційна тривога й відбій',
+          subtitle: 'Звичайне сповіщення, коли в районі місця оголосили / зняли тривогу',
+          value: s.placesAlarmOfficial,
+          onChanged: s.setPlacesAlarmOfficial,
+          accent: AppColors.primary,
+        ),
+        if (!_st.battery)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 16, 8),
+              child: TextButton.icon(
+                onPressed: () async {
+                  await NativeBridge.openBatterySettings();
+                  await _refresh();
+                },
+                icon: const Icon(Icons.battery_alert_rounded, size: 18),
+                label: const Text('Вимкнути оптимізацію батареї'),
+              ),
+            ),
+          ),
+      ],
+    ]);
+  }
+}
+
 /// Native GeoWatchService (Kotlin); here only the switch, permissions and its status.
 class _BackgroundAlarmToggle extends StatefulWidget {
   const _BackgroundAlarmToggle();

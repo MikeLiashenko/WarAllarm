@@ -24,9 +24,64 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "waralarm/geo").setMethodCallHandler { call, result ->
             try { handle(call, result) } catch (e: Exception) { result.error("geo", e.message, null) }
         }
+        // 🌙 «Фонова тривога» по моїх місцях + 🏠 віджети.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "waralarm/bg").setMethodCallHandler { call, result ->
+            try { handleBg(call, result) } catch (e: Exception) { result.error("bg", e.message, null) }
+        }
     }
 
     private fun prefs() = GeoWatchService.prefs(this)
+
+    private val reqNotify = 703
+
+    private fun bgStatus(): Map<String, Any?> = mapOf(
+        "enabled" to PlacesWatchService.prefs(this).getBoolean(PlacesWatchService.K_ENABLED, false),
+        "running" to PlacesWatchService.running,
+        "battery" to batteryIgnored(),
+        "notify" to (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED),
+    )
+
+    private fun bgConfig(call: MethodCall) {
+        val e = PlacesWatchService.prefs(this).edit()
+        call.argument<Double>("radius")?.let { e.putFloat("radius", it.toFloat()) }
+        call.argument<String>("places")?.let { e.putString("places", it) }
+        call.argument<String>("mode")?.let { e.putString("mode", it) }
+        call.argument<Boolean>("official")?.let { e.putBoolean("official", it) }
+        e.apply()
+    }
+
+    private fun handleBg(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "config" -> { bgConfig(call); result.success(null) }
+            "enable" -> {
+                bgConfig(call)
+                PlacesWatchService.prefs(this).edit().putBoolean(PlacesWatchService.K_ENABLED, true).apply()
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), reqNotify)
+                }
+                PlacesWatchService.start(this)
+                result.success(bgStatus())
+            }
+            "disable" -> {
+                PlacesWatchService.prefs(this).edit().putBoolean(PlacesWatchService.K_ENABLED, false).apply()
+                PlacesWatchService.stop(this)
+                result.success(bgStatus())
+            }
+            "status" -> {
+                if (PlacesWatchService.prefs(this).getBoolean(PlacesWatchService.K_ENABLED, false) && !PlacesWatchService.running)
+                    PlacesWatchService.start(this)
+                result.success(bgStatus())
+            }
+            "widget" -> {
+                (call.arguments as? Map<*, *>)?.let { Widgets.storeFromApp(this, it) }
+                result.success(null)
+            }
+            "battery" -> { openBatterySettings(); result.success(null) }
+            else -> result.notImplemented()
+        }
+    }
 
     private fun saveConfig(call: MethodCall) {
         val e = prefs().edit()
@@ -84,7 +139,11 @@ class MainActivity : FlutterActivity() {
                 if (prefs().getBoolean(GeoWatchService.K_ENABLED, false) && !GeoWatchService.running) GeoWatchService.start(this)
                 result.success(status())
             }
-            "foreground" -> { GeoWatchService.appForeground = call.arguments == true; result.success(null) }
+            "foreground" -> {
+                GeoWatchService.appForeground = call.arguments == true
+                PlacesWatchService.appForeground = call.arguments == true
+                result.success(null)
+            }
             "battery" -> { openBatterySettings(); result.success(null) }
             else -> result.notImplemented()
         }

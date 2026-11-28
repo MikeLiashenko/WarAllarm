@@ -76,6 +76,19 @@ class AreaLogController extends ChangeNotifier {
     }
   }
 
+  /// Вузол історії області [obl] (усі дні) — для «історії району» на карті. Завантажує,
+  /// якщо ще нема або застарів.
+  Future<Map<dynamic, dynamic>?> oblastNode(String obl) async {
+    final at = _fetched[obl];
+    if (_nodes[obl] == null || at == null || DateTime.now().difference(at) >= _ttl) {
+      if (!_loading.contains(obl)) await _load(obl);
+      while (_loading.contains(obl)) {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+    }
+    return _nodes[obl];
+  }
+
   /// Чи є історія хоч для одного з місць.
   bool hasDataFor(List<MonitoredPlace> places) => places.any((p) {
         final obl = OblastLookup.instance.nameAt(p.lat, p.lon);

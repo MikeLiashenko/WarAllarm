@@ -76,6 +76,30 @@ class MapLegend extends StatelessWidget {
             section('Тривоги'),
             row(fill(const Color(0xFFC0303F)), 'Повітряна тривога'),
             row(fill(const Color(0xFFD9B21F)), 'Часткова тривога / загроза'),
+            // ⏱ Тривалість: світліше — щойно почалась, темніше — триває годинами.
+            row(
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (final c in const [Color(0xFFE39AA2), Color(0xFFC0303F), Color(0xFF962532), Color(0xFF6F1B25)])
+                    Container(width: 6, height: 12, color: c),
+                ]),
+                'Світліше — щойно, темніше — давно (< 30 хв · до 2 год · до 6 год · довше)'),
+            row(
+                Container(
+                  width: 18,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: const Color(0x1AFF3B30),
+                    border: Border.all(color: const Color(0xFFFF3B30), width: 1.5),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                'Наша тривога: тут WarAlarm бачить ціль'),
+            row(const Icon(Icons.circle, size: 12, color: Color(0xFFFF3B30)), 'Наша тривога у твоєму місці'),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('Торкнись району — історія 15 останніх тривог.',
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+            ),
             section('Рух'),
             row(
                 SizedBox(

@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- 🌙 «Фонова тривога» по моїх місцях: Android 14+ — тип «specialUse» (без ліміту 6 год на добу). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
@@ -51,6 +53,7 @@
         <!-- Home-screen widget: status + probability without opening the app. -->
         <receiver
             android:name=".WarAlarmWidgetProvider"
+            android:label="WarAlarm · стан"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -59,6 +62,37 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/waralarm_widget_info" />
         </receiver>
+        <receiver
+            android:name=".WarAlarmSmallWidgetProvider"
+            android:label="WarAlarm · коротко"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/waralarm_widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".WarAlarmListWidgetProvider"
+            android:label="WarAlarm · цілі поруч"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/waralarm_widget_list_info" />
+        </receiver>
+        <!-- 🌙 «Фонова тривога» по моїх місцях: own Kotlin service, OFF until the user turns it on. -->
+        <service
+            android:name=".PlacesWatchService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Air-raid alarm: watches live threats near the user's saved places and sounds the alarm" />
+        </service>
         <!-- 🛰 Background location watcher: own Kotlin service, started only when the user turns it on. -->
         <service
             android:name=".GeoWatchService"

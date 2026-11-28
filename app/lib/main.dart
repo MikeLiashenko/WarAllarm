@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'services/background_alarm.dart';
+import 'services/native_bridge.dart';
 import 'services/local_store.dart';
 import 'services/rtdb_service.dart';
 import 'services/secrets_loader.dart';
@@ -27,6 +28,10 @@ void main() {
     try {
       await BackgroundAlarm.init();
     } catch (_) {/* background watcher unavailable on this device */}
+    // 🌙 Фонова тривога по місцях: якщо була ввімкнена, а система її вбила — запускаємо знову.
+    try {
+      await NativeBridge.status();
+    } catch (_) {}
 
     runApp(WarAlarmApp(store: store, rtdb: rtdb, secrets: secrets));
   }, (error, stack) {

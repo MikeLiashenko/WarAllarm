@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../data/ukraine_geo.dart';
 import '../data/ukraine_oblasts.dart';
 import '../data/ukraine_raions.dart';
+import '../services/sat_tiles.dart';
 import '../domain/motion.dart';
 import '../domain/situation.dart';
 import '../models/map_target.dart';
@@ -22,6 +23,47 @@ const double _lon0 = 22.14, _lonSpan = 18.09, _lat1 = 52.38, _latSpan = 7.99;
 const Color _alarmRed = Color(0xFFC0303F);
 // Warm amber: over the dark-blue land a pale yellow at low opacity turned muddy olive.
 const Color _alarmYellow = Color(0xFFF2B705);
+
+/// Level part of a shaded level ('red#2' → 'red').
+String _lvOf(String l) => l.split('#').first;
+
+/// ⏱ Alarm fill by how long it has lasted (level suffix '#0'…'#3'): light — it just began,
+/// dark — it has been going on for hours. No suffix — the usual shade.
+Color _alarmFill(String l) {
+  final red = _lvOf(l) == 'red';
+  final base = red ? _alarmRed : _alarmYellow;
+  final i = l.indexOf('#');
+  final b = i < 0 ? 1 : int.tryParse(l.substring(i + 1)) ?? 1;
+  switch (b) {
+    case 0:
+      return Color.lerp(base, Colors.white, 0.45)!.withValues(alpha: red ? 0.42 : 0.5);
+    case 2:
+      return Color.lerp(base, Colors.black, 0.22)!.withValues(alpha: red ? 0.6 : 0.68);
+    case 3:
+      return Color.lerp(base, Colors.black, 0.42)!.withValues(alpha: red ? 0.72 : 0.78);
+    default:
+      return base.withValues(alpha: red ? 0.5 : 0.6);
+  }
+}
+
+/// Duration bucket: <30 min · 30 min–2 h · 2–6 h · >6 h.
+int alarmBucket(int sinceMs, int nowMs) {
+  final m = (nowMs - sinceMs) / 60000;
+  return m < 30 ? 0 : m < 120 ? 1 : m < 360 ? 2 : 3;
+}
+
+/// Dashed outline (for «our alarm» raions).
+Path _dashed(Path src, double dash, double gap) {
+  final out = Path();
+  for (final m in src.computeMetrics()) {
+    var d = 0.0;
+    while (d < m.length) {
+      out.addPath(m.extractPath(d, math.min(d + dash, m.length)), Offset.zero);
+      d += dash + gap;
+    }
+  }
+  return out;
+}
 
 /// Fit the geographic bounds into [size] preserving the lon/lat aspect, so the
 /// projection matches the oblast polygons exactly (the country is drawn from
@@ -200,9 +242,15 @@ class _BasePainter extends CustomPainter {
     required this.light,
     required this.dark,
     required this.sink,
+    this.satellite = false,
+    this.smartRaions = const {},
   });
 
   final _BaseGeo geo;
+  /// 🛰 Satellite under the map: no land fill (the imagery is the land).
+  final bool satellite;
+  /// 🔴 «Our» alarm: raions (normalized names) where WarAlarm sees a live target now.
+  final Set<String> smartRaions;
   final double scale, tx, ty;
   final Map<String, String> oblastWhole, raionLevels;
   final EdgeInsets insets;
@@ -223,14 +271,15 @@ class _BasePainter extends CustomPainter {
     canvas.scale(scale);
     // Land: a soft vertical gradient so the country reads as a raised surface
     // on the dark sea, plus a faint outer glow along the border.
-    if (!light) {
+    if (!light && !satellite) {
       canvas.drawPath(
           geo.land,
           Paint()
             ..color = AppColors.primary.withValues(alpha: AppColors.isDark ? 0.10 : 0.08)
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, 18 * px));
     }
-    canvas.drawPath(
+    if (!satellite) {
+      canvas.drawPath(
         geo.land,
         Paint()
           ..shader = LinearGradient(
@@ -241,13 +290,13 @@ class _BasePainter extends CustomPainter {
               AppColors.mapLand,
             ],
           ).createShader(geo.bounds));
+    }
     // Official shading — fill a WHOLE oblast only when the whole oblast is under
     // alarm (like the official map). Per-raion alarms are drawn below.
     for (final (name, path) in geo.oblastPaths) {
       final lvl = oblastWhole[name];
       if (lvl == null) continue;
-      final red = lvl == 'red';
-      canvas.drawPath(path, Paint()..color = (red ? _alarmRed : _alarmYellow).withValues(alpha: red ? 0.5 : 0.6));
+      canvas.drawPath(path, Paint()..color = _alarmFill(lvl));
     }
     // --- Raion split: fill alarmed raions individually + faint raion borders,
     //     so partially-alarmed oblasts show WHICH raions (official-style). ---
@@ -258,11 +307,11 @@ class _BasePainter extends CustomPainter {
         final (name, path) = geo.raionPaths[i];
         final lvl = raiLvl[_MapPainter._napo(name)];
         if (lvl == null) continue;
-        final red = lvl == 'red';
-        final paint = Paint()..color = (red ? _alarmRed : _alarmYellow).withValues(alpha: red ? 0.5 : 0.6);
+        final paint = Paint()..color = _alarmFill(lvl);
         final ob = geo.raionOblast[i];
         if (ob >= 0) {
-          if (oblastWhole[geo.oblastPaths[ob].$1] == lvl) continue; // already filled whole
+          final whole = oblastWhole[geo.oblastPaths[ob].$1];
+          if (whole != null && _lvOf(whole) == _lvOf(lvl)) continue; // already filled whole
           if (!done.add('$ob|$lvl')) continue;
           final area = geo.alarmArea(ob, lvl, raiLvl, _MapPainter._napo);
           if (area != null) {
@@ -281,6 +330,20 @@ class _BasePainter extends CustomPainter {
           ..strokeWidth = 0.5 * px
           ..strokeJoin = StrokeJoin.round
           ..color = const Color(0xFF8296B4).withValues(alpha: 0.28));
+    // 🔴 «Our» alarm: raions where WarAlarm sees a target now — red dashed outline.
+    if (smartRaions.isNotEmpty) {
+      for (final (name, path) in geo.raionPaths) {
+        if (!smartRaions.contains(_MapPainter._napo(name))) continue;
+        canvas.drawPath(path, Paint()..color = const Color(0xFFFF3B30).withValues(alpha: 0.10));
+        canvas.drawPath(
+            _dashed(path, 7 * px, 4 * px),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.2 * px
+              ..strokeCap = StrokeCap.round
+              ..color = const Color(0xFFFF3B30).withValues(alpha: 0.95));
+      }
+    }
     // Oblast borders (also the country outline — the outer edges).
     canvas.drawPath(
         geo.land,
@@ -293,7 +356,7 @@ class _BasePainter extends CustomPainter {
     for (final (name, path) in geo.oblastPaths) {
       final lvl = oblastWhole[name];
       if (lvl == null) continue;
-      final red = lvl == 'red';
+      final red = _lvOf(lvl) == 'red';
       canvas.drawPath(
           path,
           Paint()
@@ -389,7 +452,9 @@ class _BasePainter extends CustomPainter {
       old.light != light ||
       old.dark != dark ||
       !mapEquals(old.oblastWhole, oblastWhole) ||
-      !mapEquals(old.raionLevels, raionLevels);
+      !mapEquals(old.raionLevels, raionLevels) ||
+      old.satellite != satellite ||
+      !setEquals(old.smartRaions, smartRaions);
 }
 
 /// Full custom-painted Ukraine threat map — Ukraine silhouette, tiered cities,
@@ -416,7 +481,29 @@ class UkraineMap extends StatefulWidget {
     this.followId,
     this.onTargetTap,
     this.onUserMove,
+    this.raionSince = const {},
+    this.oblastSince = const {},
+    this.satellite = false,
+    this.smartRaions = const {},
+    this.smartPlaces = const [],
+    this.onRaionTap,
   });
+
+  /// ⏱ When each running alarm began (ms): raion name / oblast polygon name. The fill is
+  /// light for a fresh alarm and darker the longer it lasts.
+  final Map<String, int> raionSince;
+  final Map<String, int> oblastSince;
+
+  /// 🛰 Satellite imagery instead of our land fill (borders, alarms, targets stay on top).
+  final bool satellite;
+
+  /// 🔴 «Our» smart alarm: raions with a live target (red dashed) and the user's places
+  /// where WarAlarm's own alarm is on (pulsing red marker + alarm radius).
+  final Set<String> smartRaions;
+  final List<({double lat, double lon, String name, double radiusKm})> smartPlaces;
+
+  /// Tap on a raion (no target under the finger): its name and the tap point.
+  final void Function(String raion, double lat, double lon)? onRaionTap;
 
   /// Picked target (highlighted) and the one the camera follows (by id).
   final String? selectedId;
@@ -561,6 +648,37 @@ class UkraineMapState extends State<UkraineMap>
     )
       ..addListener(_clock.tick)
       ..repeat();
+    SatTiles.instance.addListener(_onSat);
+  }
+
+  void _onSat() {
+    if (mounted && widget.satellite) setState(() {});
+  }
+
+  /// Levels with a duration suffix ('red#2') — for the shaded fills.
+  Map<String, String> _shaded(Map<String, String> levels, Map<String, int> since) {
+    if (since.isEmpty) return levels;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final norm = {for (final e in since.entries) _MapPainter._napo(e.key).toLowerCase(): e.value};
+    return {
+      for (final e in levels.entries)
+        e.key: norm[_MapPainter._napo(e.key).toLowerCase()] is int
+            ? '${e.value}#${alarmBucket(norm[_MapPainter._napo(e.key).toLowerCase()]!, now)}'
+            : e.value,
+    };
+  }
+
+  /// Tap on empty map → the raion under the finger.
+  void _raionTap(Offset local) {
+    final geo = _geo;
+    if (geo == null || widget.onRaionTap == null) return;
+    final b = (local - Offset(_tx, _ty)) / _scale;
+    for (final (name, path) in geo.raionPaths) {
+      if (!path.contains(b)) continue;
+      final ll = _geoFit(_size, widget.insets).unproject(b);
+      widget.onRaionTap!(name, ll.dy, ll.dx);
+      return;
+    }
   }
 
   List<_Oblast> _parsePolys(String json) {
@@ -600,6 +718,7 @@ class UkraineMapState extends State<UkraineMap>
 
   @override
   void dispose() {
+    SatTiles.instance.removeListener(_onSat);
     _anim.dispose();
     _clock.dispose();
     _baseImg?.dispose();
@@ -612,8 +731,11 @@ class UkraineMapState extends State<UkraineMap>
   /// Re-render the static map image when the view, alarms or theme changed.
   void _renderBase(_BaseGeo geo, double dpr) {
     if (_size.isEmpty || _baseBusy) return;
+    final whole = _shaded(widget.oblastWhole, widget.oblastSince);
+    final rai = _shaded(widget.raionLevels, widget.raionSince);
+    final smart = {for (final r in widget.smartRaions) _MapPainter._napo(r)};
     final key = (_scale, _tx, _ty, _size, widget.insets, AppColors.isDark, _interacting,
-        _levelsKey(widget.oblastWhole), _levelsKey(widget.raionLevels));
+        _levelsKey(whole), _levelsKey(rai), widget.satellite, (smart.toList()..sort()).join('|'));
     if (key == _baseKey) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (_interacting && _baseImg != null && now - _baseAt < 300) return;
@@ -628,12 +750,14 @@ class UkraineMapState extends State<UkraineMap>
       scale: view.s,
       tx: view.tx,
       ty: view.ty,
-      oblastWhole: widget.oblastWhole,
-      raionLevels: widget.raionLevels,
+      oblastWhole: whole,
+      raionLevels: rai,
       insets: widget.insets,
       light: _interacting,
       dark: AppColors.isDark,
       sink: _labels,
+      satellite: widget.satellite,
+      smartRaions: smart,
     ).paint(c, _size);
     final pic = rec.endRecording();
     pic.toImage((_size.width * ratio).ceil(), (_size.height * ratio).ceil()).then((img) {
@@ -699,7 +823,11 @@ class UkraineMapState extends State<UkraineMap>
                 }
               },
               child: GestureDetector(
-              onTapUp: (d) => widget.onTargetTap?.call(targetAt(d.localPosition)),
+              onTapUp: (d) {
+                final t = targetAt(d.localPosition);
+                widget.onTargetTap?.call(t);
+                if (t == null) _raionTap(d.localPosition);
+              },
               onScaleStart: (d) {
                 _interacting = true;
                 _startScale = _scale;
@@ -752,6 +880,9 @@ class UkraineMapState extends State<UkraineMap>
                     base: _baseImg,
                     baseView: bv,
                     labelsValid: bv != null && bv.s == _scale && bv.tx == _tx && bv.ty == _ty,
+                    sat: widget.satellite ? SatTiles.instance : null,
+                    dpr: MediaQuery.devicePixelRatioOf(context),
+                    smartPlaces: widget.smartPlaces,
                   ),
                   );
                 },
@@ -782,6 +913,16 @@ class UkraineMapState extends State<UkraineMap>
             ),
             if (widget.showLegend)
               const Positioned(left: 12, bottom: 12, child: _Legend()),
+            if (widget.satellite)
+              Positioned(
+                right: 6,
+                bottom: widget.insets.bottom + 2,
+                child: IgnorePointer(
+                  child: Text(SatTiles.attribution,
+                      style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.75),
+                          shadows: const [Shadow(blurRadius: 2, color: Colors.black)])),
+                ),
+              ),
           ],
         );
       },
@@ -830,6 +971,12 @@ class _Fit {
         oX + ((lon - _lon0) / _lonSpan) * pw,
         oY + ((_lat1 - lat) / _latSpan) * ph,
       );
+
+  /// Base pixel → (lon, lat) as Offset(dx: lon, dy: lat).
+  Offset unproject(Offset b) => Offset(
+        _lon0 + (b.dx - oX) / pw * _lonSpan,
+        _lat1 - (b.dy - oY) / ph * _latSpan,
+      );
 }
 
 class _MapPainter extends CustomPainter {
@@ -856,8 +1003,14 @@ class _MapPainter extends CustomPainter {
     this.base,
     this.baseView,
     this.labelsValid = false,
+    this.sat,
+    this.dpr = 2,
+    this.smartPlaces = const [],
   });
 
+  final SatTiles? sat;
+  final double dpr;
+  final List<({double lat, double lon, String name, double radiusKm})> smartPlaces;
   final _LabelSink labels;
   final ui.Image? base;
   final ({double s, double tx, double ty})? baseView;
@@ -923,6 +1076,7 @@ class _MapPainter extends CustomPainter {
 
     // The static map (land, alarms, borders, cities): a cached image from _BasePainter,
     // moved / scaled to the current view (new view = old view × k + shift).
+    if (sat != null) _drawSat(canvas, size, fit);
     final img = base, bv = baseView;
     if (img != null && bv != null) {
       final k = scale / bv.s;
@@ -935,6 +1089,32 @@ class _MapPainter extends CustomPainter {
           Offset.zero & size,
           Paint()..filterQuality = FilterQuality.low);
       canvas.restore();
+    }
+    // --- 🔴 «Our» smart alarm at the user's places: pulsing red marker + alarm radius ---
+    for (final pl in smartPlaces) {
+      const red = Color(0xFFFF3B30);
+      final c = _toScreen(fit.project(pl.lon, pl.lat));
+      final e = _toScreen(fit.project(pl.lon, pl.lat + pl.radiusKm / 111));
+      final rr = (c - e).distance;
+      canvas.drawCircle(c, rr, Paint()..color = red.withValues(alpha: 0.08));
+      canvas.drawCircle(
+          c,
+          rr,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..color = red.withValues(alpha: 0.75));
+      canvas.drawCircle(c, 9 + 16 * pulse, Paint()..color = red.withValues(alpha: (1 - pulse) * 0.5));
+      canvas.drawCircle(c, 7, Paint()..color = red);
+      canvas.drawCircle(
+          c,
+          7,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = Colors.white);
+      _drawText(canvas, 'Наша тривога · ${pl.name}', c + const Offset(0, -14), 10, Colors.white,
+          center: true, stroke: true);
     }
     // --- Hot-zone glow under target clusters (radial gradient: a blur per target per frame was heavy) ---
     if (!dimTargets) {
@@ -1218,6 +1398,54 @@ class _MapPainter extends CustomPainter {
   }
 
   _Fit _fit(Size size) => _geoFit(size, insets);
+
+  /// 🛰 Satellite tiles for the visible area (Web Mercator tiles placed by their corners —
+  /// within one tile the difference to our lon/lat projection is negligible). Missing
+  /// tiles fall back to a cached parent tile, so the picture never goes blank while zooming.
+  void _drawSat(Canvas canvas, Size size, _Fit fit) {
+    final t = sat!;
+    Offset inv(Offset scr) => fit.unproject(Offset((scr.dx - tx) / scale, (scr.dy - ty) / scale));
+    final a = inv(Offset.zero), b = inv(Offset(size.width, size.height));
+    final lonW = math.max(-180.0, math.min(a.dx, b.dx)), lonE = math.min(180.0, math.max(a.dx, b.dx));
+    final latN = math.min(85.0, math.max(a.dy, b.dy)), latS = math.max(-85.0, math.min(a.dy, b.dy));
+    if (lonE <= lonW || latN <= latS) return;
+    final pxPerDeg = size.width / (lonE - lonW);
+    var z = (math.log(pxPerDeg * 360 * dpr / 256 / 1.15) / math.ln2).round().clamp(4, 15);
+    int x0, x1, y0, y1;
+    while (true) {
+      x0 = SatTiles.xOf(lonW, z);
+      x1 = SatTiles.xOf(lonE, z);
+      y0 = SatTiles.yOf(latN, z);
+      y1 = SatTiles.yOf(latS, z);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64 || z <= 4) break;
+      z--;
+    }
+    final wanted = <String>{};
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    for (var x = x0; x <= x1; x++) {
+      for (var y = y0; y <= y1; y++) {
+        final p1 = _toScreen(fit.project(SatTiles.lonOf(x, z), SatTiles.latOf(y, z)));
+        final p2 = _toScreen(fit.project(SatTiles.lonOf(x + 1, z), SatTiles.latOf(y + 1, z)));
+        final dst = Rect.fromPoints(p1, p2).inflate(0.4);
+        wanted.add('$z/$x/$y');
+        final img = t.tile(z, x, y);
+        if (img != null) {
+          canvas.drawImageRect(img, const Rect.fromLTWH(0, 0, 256, 256), dst, paint);
+          continue;
+        }
+        for (var d = 1; d <= 4 && z - d >= 0; d++) {
+          final pz = z - d, px = x >> d, py = y >> d;
+          final pi = t.peek(pz, px, py);
+          if (pi == null) continue;
+          final cell = 256.0 / (1 << d);
+          final src = Rect.fromLTWH((x - (px << d)) * cell, (y - (py << d)) * cell, cell, cell);
+          canvas.drawImageRect(pi, src, dst, paint);
+          break;
+        }
+      }
+    }
+    t.trimQueue(wanted);
+  }
 
   /// A target as a glowing icon: soft halo in [glow], a dark outline for contrast on
   /// any map colour, then the silhouette with a light-nose gradient and its details.

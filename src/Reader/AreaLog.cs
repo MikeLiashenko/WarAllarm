@@ -495,4 +495,20 @@ public static class AreaLog
     }
 
     public static bool HasData { get { lock (Gate) return Spans.Count > 0; } }
+
+    /// ⏱ Коли почалась кожна тривога, що триває зараз: район («Харківський район») → початок (Unix мс),
+    /// і область (полігон) → найраніший початок її районів. Для відтінків карти «давно / щойно».
+    public static (Dictionary<string, long> raions, Dictionary<string, long> oblasts) OpenSince()
+    {
+        var r = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var o = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        lock (Gate)
+            foreach (var sp in Open.Values)
+            {
+                long ms = Ms(sp.Start);
+                if (sp.Lat is null && (!r.TryGetValue(sp.Unit, out var was) || ms < was)) r[sp.Unit] = ms;
+                if (!o.TryGetValue(sp.Obl, out var wo) || ms < wo) o[sp.Obl] = ms;
+            }
+        return (r, o);
+    }
 }

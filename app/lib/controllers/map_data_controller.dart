@@ -68,6 +68,19 @@ class MapDataController extends ChangeNotifier {
   int _stateTs = DateTime.now().millisecondsSinceEpoch;
   int get stateTs => _stateTs;
 
+  /// ⏱ When each running official alarm began (server AreaLog): raion name → ms,
+  /// oblast polygon name → earliest start. Drives the «short / long» shading.
+  Map<String, int> _raionSince = const {};
+  Map<String, int> get raionSince => _raionSince;
+  Map<String, int> _oblastSince = const {};
+  Map<String, int> get oblastSince => _oblastSince;
+
+  static Map<String, int> _msMap(dynamic m) => {
+        if (m is Map)
+          for (final e in m.entries)
+            if (e.value is num) e.key.toString(): (e.value as num).toInt(),
+      };
+
   // ☢️ Радіаційна/ядерна небезпека (з боту). Найвищий пріоритет у тривозі.
   bool _nuclear = false;
   bool get nuclear => _nuclear && fresh; // тільки на живих даних, ніколи в демо
@@ -430,6 +443,11 @@ class MapDataController extends ChangeNotifier {
     _stateTs = (data['ts'] as num?)?.toInt() ?? _stateTs;
     _wasStale = stale;
     _homeName = (data['homeName'] ?? _homeName).toString();
+    final since = data['alertsSince'];
+    if (since is Map) {
+      _raionSince = _msMap(since['r']);
+      _oblastSince = _msMap(since['o']);
+    }
     final home = data['home'];
     if (home is Map && home['lat'] != null && home['lon'] != null) {
       _home = (

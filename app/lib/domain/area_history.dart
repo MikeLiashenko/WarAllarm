@@ -119,3 +119,68 @@ List<AnalyticsRow> placeRows(
   }
   return rows;
 }
+
+/// One official alarm in a raion (merged raion + its hromadas): [end] null — still on.
+class RaionAlarm {
+  final DateTime start;
+  final DateTime? end;
+  final int level; // 2 red, 1 yellow
+  const RaionAlarm(this.start, this.end, this.level);
+  Duration lasted(DateTime now) => (end ?? now).difference(start);
+}
+
+/// 📍 The last [take] alarms of [raion] from an oblast's `areaLog` node (all days): raion
+/// entries by name plus hromada entries whose point lies in that raion, overlaps merged.
+/// Newest first.
+List<RaionAlarm> raionAlarms(Map<dynamic, dynamic>? node, String raion, {int take = 15, DateTime? now}) {
+  if (node == null || node.isEmpty) return const [];
+  final want = _napo(raion);
+  final nowT = now ?? DateTime.now();
+  final spans = <_Span>[];
+  final open = <_Span>{};
+  for (final day in node.values) {
+    if (day is! Map) continue;
+    for (final a in (day['a'] as List? ?? const [])) {
+      if (a is! List || a.length < 4 || a[1] is! num) continue;
+      bool mine;
+      if (a.length >= 6 && a[4] is num && a[5] is num) {
+        final r = OblastLookup.raions.nameAt((a[4] as num).toDouble(), (a[5] as num).toDouble());
+        mine = r != null && _napo(r) == want;
+      } else {
+        mine = _napo(a[0].toString()) == want;
+      }
+      if (!mine) continue;
+      final s = _at(a[1] as num);
+      final ongoing = !(a[2] is num && (a[2] as num) > 0);
+      final e = ongoing ? nowT : _at(a[2] as num);
+      final sp = _Span(s, e.isBefore(s) ? s : e, (a[3] as num?)?.toInt() ?? 2);
+      spans.add(sp);
+      if (ongoing) open.add(sp);
+    }
+  }
+  spans.sort((a, b) => a.start.compareTo(b.start));
+  final merged = <(_Span, bool)>[];
+  for (final s in spans) {
+    if (merged.isNotEmpty && !s.start.isAfter(merged.last.$1.end)) {
+      final m = merged.last.$1;
+      if (s.end.isAfter(m.end)) m.end = s.end;
+      if (s.level > m.level) m.level = s.level;
+      if (open.contains(s)) merged[merged.length - 1] = (m, true);
+    } else {
+      merged.add((_Span(s.start, s.end, s.level), open.contains(s)));
+    }
+  }
+  return [
+    for (final (s, on) in merged.reversed.take(take)) RaionAlarm(s.start, on ? null : s.end, s.level),
+  ];
+}
+
+/// «2 год 15 хв», «45 хв», «3 дн 4 год».
+String fmtSpan(Duration d) {
+  final m = d.inMinutes;
+  if (m < 1) return '<1 хв';
+  if (m < 60) return '$m хв';
+  final h = m ~/ 60, mm = m % 60;
+  if (h < 24) return mm == 0 ? '$h год' : '$h год $mm хв';
+  return '${h ~/ 24} дн ${h % 24} год';
+}

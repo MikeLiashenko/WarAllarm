@@ -16,6 +16,9 @@ class SettingsController extends ChangeNotifier {
     _audibilityKm = _store.getDouble('set_audibility_km', fallback: 15).clamp(3, 60);
     _showAudibility = _store.getBool('set_audibility_show', fallback: true);
     _backgroundAlarm = _store.getBool('set_bg_alarm', fallback: false);
+    _placesAlarm = _store.getBool('set_places_alarm', fallback: false);
+    _placesAlarmMode = _store.getString('set_places_alarm_mode', fallback: 'sound');
+    _placesAlarmOfficial = _store.getBool('set_places_alarm_official', fallback: true);
     _snoozeSeconds = _store.getDouble('set_snooze_sec', fallback: 90).round();
     _keepScreenOn = _store.getBool('set_keep_screen', fallback: false);
     _compactFeed = _store.getBool('set_compact_feed', fallback: false);
@@ -43,6 +46,10 @@ class SettingsController extends ChangeNotifier {
   double _audibilityKm = 15;
   bool _showAudibility = true;
   bool _backgroundAlarm = false;
+  // 🌙 «Фонова тривога» по моїх місцях (PlacesWatchService): вимкнена, доки користувач не ввімкне.
+  bool _placesAlarm = false;
+  String _placesAlarmMode = 'sound'; // 'sound' — звук і вібрація, 'vibrate' — лише вібрація
+  bool _placesAlarmOfficial = true; // ще й офіційна тривога / відбій у районі місця
   int _snoozeSeconds = 90;
   bool _keepScreenOn = false;
   bool _compactFeed = false;
@@ -59,6 +66,17 @@ class SettingsController extends ChangeNotifier {
   double get audibilityKm => _audibilityKm;
   bool get showAudibility => _showAudibility;
   bool get backgroundAlarm => _backgroundAlarm;
+  bool get placesAlarm => _placesAlarm;
+  String get placesAlarmMode => _placesAlarmMode;
+  bool get placesAlarmOfficial => _placesAlarmOfficial;
+
+  void setPlacesAlarm(bool v) => _setBool('set_places_alarm', v, (x) => _placesAlarm = x);
+  void setPlacesAlarmOfficial(bool v) => _setBool('set_places_alarm_official', v, (x) => _placesAlarmOfficial = x);
+  void setPlacesAlarmMode(String v) {
+    _placesAlarmMode = v;
+    _store.setString('set_places_alarm_mode', v);
+    notifyListeners();
+  }
   int get snoozeSeconds => _snoozeSeconds;
   bool get keepScreenOn => _keepScreenOn;
   bool get compactFeed => _compactFeed;

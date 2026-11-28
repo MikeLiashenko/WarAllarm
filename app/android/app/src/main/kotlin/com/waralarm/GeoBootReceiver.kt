@@ -16,6 +16,9 @@ import androidx.core.app.NotificationCompat
 class GeoBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, "android.intent.action.QUICKBOOT_POWERON")) return
+        // 🌙 «Фонова тривога» по місцях — без геопозиції, тож стартує сама.
+        if (PlacesWatchService.prefs(context).getBoolean(PlacesWatchService.K_ENABLED, false)) PlacesWatchService.start(context)
+        Widgets.render(context)
         if (!GeoWatchService.prefs(context).getBoolean(GeoWatchService.K_ENABLED, false)) return
         if (GeoWatchService.hasLocation(context) && GeoWatchService.hasBackground(context) && GeoWatchService.start(context)) return
         askToResume(context)

@@ -21,7 +21,10 @@ import '../theme/app_colors.dart';
 import '../widgets/glass.dart';
 import '../widgets/responsive.dart';
 import '../services/local_store.dart';
+import '../data/oblast_lookup.dart';
+import '../domain/situation.dart' show placeThreats;
 import '../widgets/map3d.dart';
+import '../widgets/raion_history_sheet.dart';
 import '../widgets/map_legend.dart';
 import '../widgets/target_card.dart';
 import '../widgets/ukraine_map.dart';
@@ -57,6 +60,14 @@ class _MapScreenState extends State<MapScreen> {
     (i) => i,
   ).asBroadcastStream();
 
+  /// 🛰 Satellite imagery instead of our map fill (remembered).
+  late bool _sat = context.read<LocalStore>().getBool('map_sat', fallback: false);
+
+  void _toggleSat() {
+    setState(() => _sat = !_sat);
+    context.read<LocalStore>().setBool('map_sat', _sat);
+  }
+
   void _toggle3d() {
     setState(() => _is3d = !_is3d);
     context.read<LocalStore>().setBool('map_3d', _is3d);
@@ -91,6 +102,17 @@ class _MapScreenState extends State<MapScreen> {
     void onUserMove() => focus.setFollow(false);
     final pad = MediaQuery.paddingOf(context);
     final phone = Responsive.useBottomNav(context);
+    // 🔴 «Наша тривога»: райони, де WarAlarm зараз бачить ціль, і мої місця, де спрацювала наша тривога.
+    final smartRaions = <String>{
+      for (final t in data.targets)
+        if (!t.down && !t.launch && !t.approx && !t.forecast) ?OblastLookup.raions.nameAt(t.lat, t.lon),
+    };
+    final radius = settings.alarmRadiusKm;
+    final smartPlaces = [
+      for (final pl in data.alarmPlaces)
+        if (placeThreats(pl, data.alarmTargets).any((t) => (t.pdist ?? double.infinity) <= radius))
+          (lat: pl.lat, lon: pl.lon, name: pl.name, radiusKm: radius),
+    ];
 
     // Place card: bottom-left on desktop, full width above the nav on phones.
     const cardH = 118.0;
@@ -172,6 +194,12 @@ class _MapScreenState extends State<MapScreen> {
                       followId: focus.follow ? focus.id : null,
                       onTargetTap: onTargetTap,
                       onUserMove: onUserMove,
+                      raionSince: data.raionSince,
+                      oblastSince: data.oblastSince,
+                      satellite: _sat,
+                      smartRaions: smartRaions,
+                      smartPlaces: smartPlaces,
+                      onRaionTap: (r, la, lo) => showRaionHistory(context, r, la, lo),
                       insets: EdgeInsets.fromLTRB(
                         pad.left + (phone ? 0 : 8),
                         pad.top + (phone ? 96 : 70),
@@ -272,6 +300,25 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ),
         const SizedBox(height: 8),
+        // 🛰 Супутник ↔ наша карта (лише 2D).
+        if (!_is3d) ...[
+          Tooltip(
+            message: _sat ? 'Наша карта' : 'Супутникова карта',
+            child: Glass(
+              padding: EdgeInsets.zero,
+              radius: 22,
+              onTap: _toggleSat,
+              color: _sat ? AppColors.primary.withValues(alpha: 0.85) : null,
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Icon(_sat ? Icons.map_rounded : Icons.satellite_alt_rounded,
+                    size: 20, color: _sat ? Colors.white : AppColors.textPrimary),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         GlassIconButton(
           icon: _legend ? Icons.info_rounded : Icons.info_outline_rounded,
           tooltip: 'Легенда',

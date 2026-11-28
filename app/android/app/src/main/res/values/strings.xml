@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_status_desc">WarAlarm: стан і найближча ціль до твого місця</string>
+    <string name="widget_small_desc">WarAlarm: стан коротко</string>
+    <string name="widget_list_desc">WarAlarm: чотири найближчі цілі</string>
+</resources>
