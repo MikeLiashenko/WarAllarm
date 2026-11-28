@@ -188,9 +188,10 @@ class AlarmController extends ChangeNotifier {
     final score = worst?.score ?? 0;
     final nearestKm = demo ? double.infinity : _nearestKm();
     final radius = _settings.alarmRadiusKm;
-    // Alarm if the situation is severe OR a target is within the user's chosen
-    // alarm radius of a selected place.
-    final targetAlarm = score >= 55 || nearestKm <= radius;
+    // Тривога — лише коли ціль справді ближче за радіус користувача. Високий «ризик»
+    // без цілі поруч — це «Загроза поруч» без сирени (28.11: тривога на Деміївці «шахед ~15 км»
+    // при зоні 10 км — спрацював саме ризик ≥ 55 %).
+    final targetAlarm = nearestKm <= radius;
     // ☄ Загроза балістики в області обраного місця — теж тривога (ракети ще нема).
     final ball = demo ? null : _ballisticPlace();
     final newLevel = (targetAlarm || ball != null)

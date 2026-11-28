@@ -1438,6 +1438,13 @@ public sealed class SourceHub
         if (vars.Count == 0) { hadName = false; return null; }
         IReadOnlyCollection<string> region = hint is { } h ? new[] { h } : oblast is { } o ? new[] { o } : src.Oblasts;
         double maxKm = bare ? 160 : 260;
+        // Місцевий канал однієї-двох областей пише про свою округу: село-тезка в іншій області — не те місце
+        // (28.11 13:06 @kropPPY «Бурти на Шевченку» → село Шевченка під Києвом → бот: тривога на Деміївці).
+        // Великі міста й назви без тезок далі знаходяться нижче (Capitals / BigCities / Unique).
+        bool local = src.Tier == SourceTier.Regional && src.Oblasts.Length is > 0 and <= 2 && hint is null
+                     && (oblast is null || src.Oblasts.Contains(oblast, StringComparer.OrdinalIgnoreCase));
+        bool Ours((string name, double lat, double lon) g) =>
+            !local || src.Oblasts.Any(o => PlaceFinder.InOblast((g.lat, g.lon), o, 45));
         // Область названо в самому пості («Житомирщина: →Вишневе/Пулини»): місце шукаємо в ній. Спершу всі
         // варіанти там; далі — обласний центр чи назва без тезок (сусідня область), але не однойменне
         // село в іншій області.
@@ -1473,9 +1480,9 @@ public sealed class SourceHub
                 if (PlaceFinder.Prefix(v.TrimEnd('.'), region, maxKm) is { } pf) return pf;
                 continue;
             }
-            if (PlaceFinder.Find(v, region, maxKm) is { } g) return g;
+            if (PlaceFinder.Find(v, region, maxKm) is { } g && Ours(g)) return g;
             // Масиви Харкова й російські назви з місцевих каналів («Новые Дома», «Алексеевку»).
-            if (kharkiv && KharkivMonitor.PlaceName(v) is { } kn && PlaceFinder.Find(kn, region, maxKm) is { } kg) return kg;
+            if (kharkiv && KharkivMonitor.PlaceName(v) is { } kn && PlaceFinder.Find(kn, region, maxKm) is { } kg && Ours(kg)) return kg;
         }
         // Громада без повної назви («Червоногригор ТГ») — н.п., що з неї починається.
         if (hromada && PlaceFinder.Prefix(vars[0], region, maxKm) is { } hp) return hp;

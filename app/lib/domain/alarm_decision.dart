@@ -43,7 +43,7 @@ AlarmDecision evaluateAlarm({
   }
 
   final score = worst?.score ?? 0;
-  final level = (score >= 55 || nearest <= radiusKm)
+  final level = nearest <= radiusKm // тривога — лише ціль ближче за радіус (як у боті)
       ? 'alarm'
       : (score >= 35 || nearest <= radiusKm * 1.7)
           ? 'warn'

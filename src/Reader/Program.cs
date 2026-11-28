@@ -2450,8 +2450,9 @@ string RiskAt(double lat, double lon)
         var d = ThreatGeo.Km(t.Pos!.Value, pt);
         if (d < nearest) { nearest = d; top = t; }
     }
-    var a = RiskModel.For(pt, list.Select(t => (t, t.Amount)).ToList());
-    bool alarm = nearest <= radiusKm || a.Percent >= 55;
+    // Тривога — лише коли ціль ближче за радіус користувача. Раніше ще й «ризик ≥ 55 %»: 28.11 13:06
+    // бот надіслав «ТРИВОГА поруч — Деміївка · Реактивний шахед ~15 км · Зона тривоги — 10 км».
+    bool alarm = nearest <= radiusKm;
     if (!alarm && ballOn) return (true, ballText);
     string text = top != null ? $"{ThreatTracker.Label(top)} ~{nearest:0} км" : "";
     return (alarm, text);

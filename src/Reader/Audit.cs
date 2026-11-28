@@ -43,6 +43,14 @@ public static class Audit
         {
             int b0 = Bort();
             var gone = tr.Tick(now, hub.ListCaps(now), hub.LastListAt, hub.ListTimes(now)).Where(u => u.Threat.Stage == TrackStage.Gone).ToList();
+            // 📍 NEAR="lat,lon[,km]": що трекер тримав біля точки (як бачить бот для цієї точки).
+            if (Near is { } np)
+                foreach (var t in tr.Active.Where(t => t.Pos is not null && !t.Approx))
+                {
+                    double km = ThreatGeo.Km(t.Pos!.Value, (np.lat, np.lon));
+                    if (km <= np.km)
+                        Console.WriteLine($"{now:HH:mm} 📍 {km:0} км: {Desc(t)} · {(now - t.LastUpdate).TotalMinutes:0} хв без оновлення · drawn {(t.DrawPos(now) is { } dp ? ThreatGeo.Km(dp, (np.lat, np.lon)) : -1):0} км  ← {why.GetValueOrDefault(t.Id, "?")[..Math.Min(120, why.GetValueOrDefault(t.Id, "?").Length)]}");
+                }
             // 🚀 Коли канали написали б про ракету (RunMissileWatch: перевірка кожні 5 с, тут — щохвилини).
             foreach (var t in tr.Active.Where(t => ThreatTracker.MissileAlertable(t, now) && missileSeen.Add(t.Id + "|" + OblastGeo.Region(t.Pos!.Value.lat, t.Pos!.Value.lon))))
             {
@@ -158,6 +166,9 @@ public static class Audit
     }
 
     /// Для порівняння «до/після»: старе правило (по областях) — змінна середовища ZONES_OLD=1.
+    static readonly (double lat, double lon, double km)? Near = Environment.GetEnvironmentVariable("NEAR") is { } nv
+        && nv.Split(',') is { Length: >= 2 } np ? (double.Parse(np[0], System.Globalization.CultureInfo.InvariantCulture), double.Parse(np[1], System.Globalization.CultureInfo.InvariantCulture),
+            np.Length > 2 ? double.Parse(np[2], System.Globalization.CultureInfo.InvariantCulture) : 20) : null;
     static readonly bool OldZones = Environment.GetEnvironmentVariable("ZONES_OLD") == "1";
     static AlarmTimeline? Tl;
 
