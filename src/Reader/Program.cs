@@ -1236,6 +1236,10 @@ foreach (var cc in cityChannels)
 CityChannel? CityOf(string zone) => cityChannels.FirstOrDefault(c => c.Name == zone);
 // Денні лічильники для авто-зведення в канал (оголошення тривог по областях
 // + помічені цілі за типом/місцем). Накопичуються в циклах, скидаються після зведення.
+// ✏️ Правки постів: канали дописують «UPD: не фіксується / впав / мінус» у той самий пост, а не новим —
+// раніше ми правок не бачили, і ціль висіла на карті (28.11: «Далее Ч. Лозовая ⏎ Upd, Не фиксируется»).
+// (канал, id поста) → текст і цілі, які він поставив.
+var postMemo = new Dictionary<(string ch, int id), (string text, List<((double lat, double lon) pos, ThreatKind kind)> marks, DateTime at)>();
 var dayRed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 var daySeen = new HashSet<string>();
 // Лічильники зведення за добу переживають перезапуск (оновлення сервера): раніше після кожного оновлення
@@ -2992,10 +2996,40 @@ string? KnownName(Channel c)
            ?? names.FirstOrDefault();
 }
 
+// ✏️ Канал дописав у свій пост «не фіксується / впав / мінус» — гасимо цілі, які поставив цей пост.
+void OnEdit(Message em)
+{
+    string? uname = null;
+    try { if (manager.UserOrChat(em.peer_id) is Channel ch) uname = KnownName(ch); } catch { }
+    if (uname is null || SourceCatalog.Get(uname) is not { } si) return;
+    (string text, List<((double lat, double lon) pos, ThreatKind kind)> marks, DateTime at) memo;
+    lock (postMemo) if (!postMemo.TryGetValue((si.User, em.id), out memo)) return;
+    var now = DateTime.Now;
+    if (now - memo.at > TimeSpan.FromMinutes(30) || memo.marks.Count == 0) return;
+    var old = memo.text.Split('\n').Select(l => l.Trim()).ToHashSet();
+    var added = string.Join("\n", em.message.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !old.Contains(l)));
+    lock (postMemo) postMemo[(si.User, em.id)] = memo with { text = em.message };
+    if (added.Length == 0) return;
+    bool lost = Regex.IsMatch(added, @"не\s+фікс|не\s+фиксир|перестал\w*\s+фиксир|перестав\w*\s+фікс|зник\w*\s+з\s+радар|пропал\w*\s+с\s+радар", RegexOptions.IgnoreCase);
+    bool shot = !lost && (Slang.ShotCount(added) is not null || Regex.IsMatch(added, @"(?<!\p{L})(?:впав|впала|упал|упала|збит\w*|сбит\w*|мінус|минус)(?!\p{L})", RegexOptions.IgnoreCase));
+    if (!lost && !shot) return;
+    int n = 0;
+    foreach (var (pos, kind) in memo.marks)
+        if (tracker.MarkShot(pos, kind, 1, now, si.User, lost) is not null) n++;
+    if (n == 0) return;
+    Ui.Line(ConsoleColor.Green, $"✏️ [{now:HH:mm:ss}] @{uname} дописав «{added.Replace("\n", " ")[..Math.Min(40, added.Length)]}» — {(lost ? "загублено" : "збито")} цілей: {n}");
+    MapWriter.Write(MapPath, tracker, MyDistrict, now);
+}
+
 // ── обработка одного обновления ──────────────────────────────────────────────
 async Task OnUpdate(Update update)
 {
     lastTgActivity = DateTime.Now; // будь-який апдейт = зв'язок живий (для сторожа)
+    if (update is UpdateEditMessage { message: Message em } && !string.IsNullOrEmpty(em.message))
+    {
+        try { OnEdit(em); } catch (Exception ex) { Console.Error.WriteLine("⚠ edit: " + ex.Message); }
+        return;
+    }
     // UpdateNewChannelMessage наследуется от UpdateNewMessage — одна ветка ловит оба.
     if (update is not UpdateNewMessage { message: Message m } || string.IsNullOrEmpty(m.message))
         return;
@@ -3505,6 +3539,13 @@ async Task HandleHub(SourceInfo si, string text, string src, string time, int ms
         else
             Ui.Line(he.Fresh ? ConsoleColor.Yellow : ConsoleColor.DarkYellow, $"📡 [{time}] {src} · {head}{(rel == RelLevel.Oblast ? "  (твоя область)" : "")}");
     }
+    if (msgId != 0)
+        lock (postMemo)
+        {
+            postMemo[(si.User, msgId)] = (text, r.Confirmed.Select(he => (he.Pos, he.Ev.Kind)).ToList(), now);
+            if (postMemo.Count > 3000)
+                foreach (var k in postMemo.Where(kv => now - kv.Value.at > TimeSpan.FromMinutes(40)).Select(kv => kv.Key).ToList()) postMemo.Remove(k);
+        }
     if (drew)
     {
         MapWriter.SourcesJson = hub.Json(now);

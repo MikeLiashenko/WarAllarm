@@ -258,6 +258,7 @@ public static class PlaceFinder
         (@"^порт[- ]львів", "Порт-Львів", 49.780, 24.094),
         // Села, яких нема в довіднику, а 20.11 їх називали по кілька разів (OpenStreetMap).
         (@"^кіпт", "Кіпті", 51.057, 31.153),
+        (@"^зін[ьк]?ков|^зін[ьк]?ків|^зеньков", "Зіньків", 50.208, 34.367), // «Зінків в укриття» ставало Зінцями під Полтавою
         (@"^хмільниц(?:я|ю|і|ею)$", "Хмільниця", 51.645, 31.174), // не Хмільницький район / Хмільник
         (@"^анис[іо]в", "Анисів", 51.438, 31.356),
         (@"^воловик", "Воловики", 51.672, 32.096),
@@ -548,6 +549,10 @@ public static class PlaceFinder
 
     /// Назва без тезок по всій країні (усі однойменні н.п. в межах 40 км) — тоді її можна
     /// ставити й без регіону каналу: «курсом на Єзупіль» від київського агрегатора.
+    /// Є такий населений пункт (точна назва з урахуванням відмінка).
+    /// Для назв з малої — лише точний збіг без відмінків: «високо» ≠ Високе, «далі» ≠ Далі.
+    public static bool IsRealName(string raw) { var q = Norm(raw); return q.Length >= 5 && CityNorm.Any(c => c == q); }
+
     public static (string name, double lat, double lon)? Unique(string raw)
     {
         var q = Norm(raw);
@@ -629,7 +634,7 @@ public sealed class SourceHub
 
     // Сміття, яке не несе живої загрози: підписи, реклама, збори, новини «після».
     static readonly Regex SigLine = new(
-        @"@\w|https?://|t\.me/|підписат|подписат|підпиш|подпиш|надіслати новину|зворотн|alerts live|skyops|#реклама|whatsapp|instagram|tiktok|threads|написати нам|чуєте бпла|крам радар|темный рыцарь",
+        @"@\w|https?://|t\.me/|підписат|подписат|підпиш|подпиш|надіслати новину|зворотн|alerts live|skyops|#реклама|whatsapp|instagram|tiktok|threads|написати нам|чуєте бпла|крам радар|темный рыцарь|tlk map alerts|tlkinst|канал со стримами|^\W*ппо полтава\W*$",
         RegexOptions.IgnoreCase);
     static readonly Regex Fundraise = new(@"monobank|банк[аи]|картк|донат|збір|зібрали|реквізит|paypal|грн\b", RegexOptions.IgnoreCase);
     static readonly Regex AfterNews = new(
@@ -671,8 +676,14 @@ public sealed class SourceHub
     // (25.11: нова група «Балістика ×8» на карті вже після вибухів).
     static readonly Regex Impact = new(@"удар(?:и|ів|ом|ами)? по|приліт|прилет|влучанн|загибл|загинул|поранен|за попередньою інформацією|—\s*терехов"
         + @"|(?<!\p{L})прийш(?:ов|ла|ли)\s+(?:в|у|на|по)(?!\p{L})|(?<!\p{L})було\s+(?:~|близько\s+|щонайменше\s+|до\s+)?\d+(?:-\d+)?\s*(?:х\s*)?(?:балістичн|ракет)", RegexOptions.IgnoreCase);
+    static readonly Regex CalmSeg = new(
+        @"(?<!\p{L})(?:чисто|загроз\p{L}*\s+(?:\p{L}+\s+){0,3}?(?:немає|нема|нет)|(?:немає|нема|нет)\s+(?:\p{L}+\s+)?загроз\p{L}*"
+        + @"|не\s+фікс\p{L}*|не\s+фиксир\p{L}*|перестал\p{L}*\s+фиксир\p{L}*|перестав\p{L}*\s+фікс\p{L}*|зник\p{L}*\s+з\s+радар\p{L}*|пропал\p{L}*\s+с\s+радар\p{L}*)(?!\p{L})",
+        RegexOptions.IgnoreCase);
+    static readonly Regex NotFixed = new(@"не\s+фікс|не\s+фиксир|перестал\p{L}*\s+фиксир|перестав\p{L}*\s+фікс|зник\p{L}*\s+з\s+радар|пропал\p{L}*\s+с\s+радар", RegexOptions.IgnoreCase);
+
     static readonly Regex Clear = new(
-        @"^(?:✅|⚪️|❎|🟢)?\s*(?:відбій|отбой)|(?:область|київ|харків|місто|небо)\s*[—:-]?\s*чисто|наразі чисто|локаційно чисто|^\W*\p{L}+(?:щина|ччина)\s*[—:-]\s*чисто|над \w+ наразі чисто|^чисто\b|^[А-ЯІЇЄҐ][\w'ʼ’-]*\s+чисто\W*$|\s[—–-]\s*чисто\W*$",
+        @"^(?:✅|⚪️|❎|🟢)?\s*(?:відбій|отбой)|(?:область|київ|харків|місто|небо)\s*[—:-]?\s*чисто|(?:наразі|зараз|поки|поки що|пока|сейчас)\s+(?:все\s+|усе\s+|всё\s+)?чисто|(?:в|у)\s+області\s+(?:все\s+)?чисто|локаційно чисто|^\W*\p{L}+(?:щина|ччина)\s*[—:-]\s*чисто|над \w+ наразі чисто|^чисто\b|^[А-ЯІЇЄҐ][\w'ʼ’-]*\s+чисто\W*$|\s[—–-]\s*чисто\W*$",
         RegexOptions.IgnoreCase);
     // Відбій по району/громаді («🟢 Конотопський р-н ⏎ Відбій повітряної тривоги», «Чугуївський район
     // - відбій») — не ціль у центрі району і не відбій по всій області каналу.
@@ -780,8 +791,27 @@ public sealed class SourceHub
             // Clean викидає рядки з самих розділових знаків, а «-» — це мінус (@Karkivw).
             var cleaned = Clean(text);
             var lines = (cleaned.Length == 0 && Slang.ShotCount(text) is not null ? text.Trim() : cleaned).Split('\n');
-            foreach (var line in lines)
+            bool calm = false;        // у пості є «чисто / загроз немає / не фіксується»
+            bool lostTail = false;    // і це «не фіксується» в КІНЦІ поста — про ціль вище
+            int restBeforeLost = 0;
+            foreach (var raw in lines)
             {
+                // «Біля Києва наразі все чисто», «Загрози для області немає», «В області чисто на зараз»,
+                // «БпЛА на Дергачи не фиксируется» — не ціль (28.11 12:01: «чисто біля Києва» стало «Ціль Київ»
+                // → бот: тривога на Деміївці; «на зараз» → шахед на Заріг). Такі речення вирізаємо, решту
+                // рядка («В області чисто ⏎ Один підходить до Теплика») розбираємо як зазвичай.
+                // «По ударным на Валки и Максимовку - чисто» — увесь рядок про «чисто», тож ріжемо лише по реченнях.
+                var segs = Regex.Split(raw, @"(?<=[.!?;])\s+");
+                var keep = segs.Where(g => !CalmSeg.IsMatch(g)).ToList();
+                if (keep.Count < segs.Length)
+                {
+                    calm = true;
+                    if (segs.Any(g => CalmSeg.IsMatch(g) && NotFixed.IsMatch(g))) { lostTail = true; restBeforeLost = rest.Count; }
+                }
+                // Після «не фіксується» ще одна ціль («…Другий на Долинське») — це вже інша, а не загублена.
+                else if (lostTail && ThreatParser.Parse(raw, null).Any(e => e.City is not null)) lostTail = false;
+                var line = string.Join(" ", keep).Trim();
+                if (line.Length == 0) continue;
                 if (Slang.MissilesDone(line)) { missiles = true; continue; }
                 // Спершу місце: «Ізюм мінус 2» — про Ізюм, а не про останню ціль каналу.
                 string? named = Slang.ShotPlace(line);
@@ -799,6 +829,25 @@ public sealed class SourceHub
                     statuses.Add(new((ng.lat, ng.lon), ng.name, ThreatKind.Target, Slang.ShotPlaceCount(line), false));
                 else if (_lastPlaced.TryGetValue(src.User, out var lp) && at - lp.at <= StatusTtl)
                     statuses.Add(new(lp.pos, lp.place, lp.kind, shot ?? (circling ? 0 : 1), circling));
+            }
+            // «Ударный курсом на Старый Салтов ⏎ 🟡не фиксируется», «Далее Ч. Лозовая ⏎ Upd, Не фиксируется» — ціль
+            // з цього поста вже загубили: не ставимо її (і гасимо, якщо канал назвав її раніше).
+            if (lostTail && restBeforeLost > 0)
+            {
+                rest.RemoveRange(0, Math.Min(restBeforeLost, rest.Count));
+                if (_lastPlaced.TryGetValue(src.User, out var lg2) && at - lg2.at <= StatusTtl)
+                    statuses.Add(new(lg2.pos, lg2.place, lg2.kind, 1, false, Lost: true));
+            }
+            // Весь пост — «чисто»: відбій (якщо так і сказано) або шум, але не ціль.
+            if (calm && rest.Count == 0 && statuses.Count == 0 && !missiles)
+            {
+                var whole = ProcessPost(src, text, at);
+                // «По ударным на Валки и Максимовку - чисто» — чисто лише там, а не відбій по всій області каналу.
+                if (whole.Verdict == HubVerdict.AllClear && !Regex.IsMatch(text, @"област|обл\.|регіон|по області|в області", RegexOptions.IgnoreCase)
+                    && ThreatParser.Parse(Slang.Normalize(Clean(text)), null).Any(e => e.City is not null))
+                    return new HubResult(HubVerdict.Noise, [], "чисто в названих місцях");
+                return whole.Verdict is HubVerdict.AllClear or HubVerdict.Noise or HubVerdict.News
+                    ? whole : new HubResult(HubVerdict.Noise, [], "чисто / не фіксується");
             }
             // Збита ціль не чекає другого джерела, щоб знову з'явитись.
             foreach (var s in statuses.Where(s => s.Shot > 0))
@@ -1485,11 +1534,16 @@ public sealed class SourceHub
             // «Далі Федорівка», «Далее Балашовка», «На Яворницьке», «Розворот На Ховми».
             for (Match lw; (lw = Regex.Match(seg, @"^(\S+)\s+")).Success && LeadWord.IsMatch(lw.Groups[1].Value);) seg = seg[lw.Length..];
             // Хвіст після назви: «Мар'ївка ФПВ», «Степуки курс до вас», «Кушугум Балабине ФПВ низько…».
-            seg = Regex.Replace(seg, @"\s+(?:низько|високо|приблизно|йде|летить|прямо|зараз|червоний|жовтий|жовтогарячий|жовтогорячий|помаранчевий|зелений|курс\w*|в бік|у бік|через|повз|фпв|fpv|бпла|молні\w*|ланцет\w*|шахед\w*|реактив\w*|акустика|кружля\w*)\b.*$", "", RegexOptions.IgnoreCase).Trim(' ', '.', '!', '?');
+            seg = Regex.Replace(seg, @"\s+(?:низько|високо|приблизно|йде|летить|прямо|зараз|червоний|жовтий|жовтогарячий|жовтогорячий|помаранчевий|зелений|курс\w*|в бік|у бік|через|повз|фпв|fpv|бпла|молні\w*|ланцет\w*|шахед\w*|реактив\w*|акустика|кружля\w*|в\s+укритт\w*|у\s+укритт\w*|у\s+вас|в\s+вас|до\s+вас|роб[ие]\w*\s+коло)\b.*$", "", RegexOptions.IgnoreCase).Trim(' ', '.', '!', '?');
             // Голий список — це 1–2 слова назви («Оболонь», «Біла Церква»), не речення.
             var words = Regex.Replace(seg, @"\([^)]*\)", "").Split('/')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (seg.Length < 3 || words.Length is 0 or > 2) continue;
-            if (!char.IsUpper(seg[0]) && !Regex.IsMatch(seg0, @"^\d")) continue; // назва з великої
+            // Назва з великої. З малої — лише справжній н.п. («Бандероль опішня» від ППО Полтава, 28.11).
+            if (!char.IsUpper(seg[0]) && !Regex.IsMatch(seg0, @"^\d"))
+            {
+                if (!PlaceFinder.IsRealName(seg)) continue;
+                seg = char.ToUpper(seg[0]) + seg[1..];
+            }
             res.Add(new ThreatEvent(kind, obl, hromada ? seg + " ТГ" : seg, count, extra, seg0));
         }
         return res;
