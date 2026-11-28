@@ -1434,6 +1434,11 @@ public sealed class SourceHub
             && Geo.Canonical(om.Groups[1].Value) is { } oc && OblastGeo.PartPoint(oc, null) is { } op)
             return (OblastGeo.Region(op.lat, op.lon) + " (обл.)", op.lat, op.lon);
 
+        // «на Корюківку р-н», «Павлоград/р-н» — «в районі Корюківки», тобто саме місто, а не центр району.
+        // «Корюківський р-н», «Харківський район» (прикметник) — справжній район, лишаємо.
+        if (Regex.Match(phrase, @"^(.*?\p{L}+)\s*[/ ]\s*(?:р-н|р-ну|р-ні|район\p{L}*)\W*$", RegexOptions.IgnoreCase) is { Success: true } rnm
+            && !Regex.IsMatch(rnm.Groups[1].Value, @"(?:ськ|цьк|зьк|ск|цк|зк)\p{L}*$", RegexOptions.IgnoreCase))
+            phrase = rnm.Groups[1].Value;
         var vars = PlaceVariants(phrase, out var hint, out bool hromada, split: bare);
         if (vars.Count == 0) { hadName = false; return null; }
         IReadOnlyCollection<string> region = hint is { } h ? new[] { h } : oblast is { } o ? new[] { o } : src.Oblasts;

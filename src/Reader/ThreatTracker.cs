@@ -327,6 +327,25 @@ public sealed class ThreatTracker
                 _alias.Remove(placeKey);
                 return null;
             }
+            // «Корюківський район» — район, а не точка: якщо в цьому районі вже летить точно поставлений дрон
+            // («Корюківка»), це він, а не ще одна мітка (28.11 13:05: «пара реактивних на Корюківку р-н» ×2 поруч
+            // із «Корюківка» — та сама пара двічі). Оновлюємо його, мітку не рухаємо.
+            if (isNew && !approx && ev.Kind is ThreatKind.Drone or ThreatKind.Target && Regex.IsMatch(gp.name, @"(?:район|р-н)$")
+                && OblastGeo.RaionAt(pos.lat, pos.lon) is { } rn)
+            {
+                var inRaion = _active.Values.Where(c => c.Kind is ThreatKind.Drone or ThreatKind.Target && c.Zone == "UA" && !c.Approx && !c.Launch && !c.Down
+                        && c.Pos is { } cp && now - c.LastUpdate < TimeSpan.FromMinutes(10) && !Regex.IsMatch(c.LastPlace, @"(?:район|р-н)$")
+                        && (OblastGeo.RaionAt(cp.lat, cp.lon) == rn || c.DrawPos(now) is { } dp && OblastGeo.RaionAt(dp.lat, dp.lon) == rn))
+                    .OrderByDescending(c => c.LastUpdate).ToList();
+                if (inRaion.Count > 0)
+                {
+                    _alias.Remove(placeKey);
+                    var c0 = inRaion[0];
+                    if (ev.Count > c0.Count && inRaion.Sum(c => Math.Max(1, c.Count)) < ev.Count) c0.Count = ev.Count;
+                    c0.LastUpdate = now;
+                    return new TrackUpdate(c0, false, TrackSound.None, Note(c0));
+                }
+            }
             // Балістика щойно впала тут: перепост чи звіт «прийшов / було 8» — не нова ракета (крім «новий пуск», «ще»).
             if (isNew && !approx && ev.Kind is ThreatKind.Ballistic or ThreatKind.Missile && BallJustLanded(pos, now)
                 && !Slang.NewTarget(ev.Raw) && !Regex.IsMatch(ev.Raw, @"пуск|ще\s+(?:одн|\d)|повторн", RegexOptions.IgnoreCase))
