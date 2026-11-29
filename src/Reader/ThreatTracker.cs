@@ -288,6 +288,12 @@ public sealed class ThreatTracker
             if (!isNew && !approx && t!.LastPlace is { Length: > 0 } was && was != place)
             {
                 bool fresh = Slang.NewTarget(ev.Raw);
+                // «+2 на Бровари» (@kyiv_airdef) за 11 с після «+ 2 на Велику Димерку» (@eRadarrua) про ту саму пару:
+                // «+» — новий для ЦЬОГО каналу, а не для карти (28.11 16:50: пара стала двома парами). Свіжа (≤2 хв)
+                // мітка з не меншим ×N поруч (≤30 км) — це вона.
+                if (fresh && PlusEcho.IsMatch(ev.Raw) && now - t.LastUpdate <= TimeSpan.FromMinutes(2) && ev.Count <= Math.Max(1, t.Count)
+                    && ThreatGeo.Km(t.DrawPos(now) ?? t.Pos ?? pos, pos) <= 30)
+                    fresh = false;
                 if (!fresh && now - t.LastUpdate < TimeSpan.FromMinutes(4))
                 {
                     // Група ракет уже далі, але «до 10 бандеролей на Одесу» — це про неї ж: ×N росте.
@@ -302,6 +308,16 @@ public sealed class ThreatTracker
             // ставало новою міткою, а стара висіла «примарою» 15 хв без оновлень (і курсу
             // не було — лише здогадка «вглиб країни»). Тепер шукаємо попередника.
             bool movedGroup = false;
+            // «3 біля Києва», «Реактивні БпЛА над містом!» — про все місто, а ці дрони вже стоять точними мітками
+            // в ньому й під ним (28.11 16:54: три реактивні — і ще одна мітка «Київ ×3» у центрі). Нова мітка
+            // «місто» — лише коли бортів поруч менше, ніж названо. До пошуку попередника: інакше «Київ» підхоплює
+            // групову мітку «×3 з Чернігівщини», і вона висить над Києвом поруч зі своїми ж дронами.
+            if (isNew && !approx && ev.Kind is ThreatKind.Drone or ThreatKind.Target && WholeCity.IsMatch(gp.name)
+                && !Slang.NewTarget(ev.Raw) && FreshExactNear(pos, 30, now) >= Math.Max(1, ev.Count))
+            {
+                _alias.Remove(placeKey);
+                return null;
+            }
             // Та сама точка під іншою назвою («Холодна Гора» / «Холодногірський», 0 км) або «Ціль» там,
             // де щойно був шахед («Ціль Городня» + «Реактивний шахед Городня») — це не друга мітка (26.11).
             if (isNew && !approx && SameSpot(ev, pos, now) is { } twin)
@@ -687,9 +703,11 @@ public sealed class ThreatTracker
                 var poly = OblastGeo.PolyName(here.lat, here.lon);
                 // Той самий пост уже поставив ціль точно («в бік Запоріжжя, потім можливо на Дніпропетровщину»,
                 // «Повз Солоне на Дніпропетровщину») — область лише про подальший курс: нічого не рухаємо.
-                if (age < TimeSpan.FromSeconds(2) && poly != destEn && ThreatGeo.Km(here, dpt) <= 260)
+                if (age < TimeSpan.FromSeconds(2) && !InOblast(poly, destEn) && ThreatGeo.Km(here, dpt) <= 260)
                     return new TrackUpdate(c, false, TrackSound.None, Note(c));
-                if (poly == destEn) continue;                       // вже там — це не «перелітає»
+                // Київ — окремий полігон, але «далі на Київщину» про дрон над Києвом — це вже там (28.11 16:51
+                // @Northern_Sich_ukr «всі 3 … далі на Київщину»: дрон з Виноградаря відскочив на межу області ×3).
+                if (InOblast(poly, destEn)) continue;               // вже там — це не «перелітає»
                 if (fromEn is not null && poly != fromEn) continue; // названо, звідки
                 double km = ThreatGeo.Km(here, dpt);
                 if (km > 260) continue;
@@ -779,6 +797,7 @@ public sealed class ThreatTracker
     }
 
     static readonly Regex TurnBack = new(@"розверт|розворот|разворот|разверн|поверну|поверта|поворачива|назад|поверн\w*\s+на", RegexOptions.IgnoreCase);
+    static readonly Regex PlusEcho = new(@"^\W*\+\s*\d", RegexOptions.IgnoreCase);
 
     // Траєкторія: «з X на Y» дає курс; балістика й КАБ летять від точки пуску/скиду до
     // цілі з реальною швидкістю засобу (застосунок рухає маркер уздовж From→To).
@@ -962,21 +981,35 @@ public sealed class ThreatTracker
     // дрона, — це слід, що лишився позаду, а не ще одна ціль (2.11: 3 реактивні — 7 міток).
     bool Superseded(Threat t, DateTime now)
     {
-        if (t.Zone != "UA" || t.Approx || t.Launch || t.Down || t.Orbit || t.Count > 1 || t.Pos is not { } tp) return false;
+        if (t.Zone != "UA" || t.Approx || t.Launch || t.Down || t.Orbit || t.Pos is not { } tp) return false;
         if (t.Kind is not (ThreatKind.Drone or ThreatKind.Target) || !(IsJet(t.Ammo) || t.Kind == ThreatKind.Target)) return false;
         if (now - t.LastUpdate < TimeSpan.FromMinutes(2)) return false;
-        return _active.Values.Any(o => o != t && o.Zone == "UA" && !o.Approx && !o.Launch && !o.Down
+        // Група «×3» — слід, коли свіжіші мітки поруч уже несуть усі її борти (28.11 16:55: «3 реактивні на
+        // Десну» висіла ×2 над Києвом, хоча всі три вже летіли точними мітками).
+        return _active.Values.Where(o => o != t && o.Zone == "UA" && !o.Approx && !o.Launch && !o.Down
                                        && o.Kind is ThreatKind.Drone or ThreatKind.Target && (IsJet(o.Ammo) || o.Kind == ThreatKind.Target)
                                        && o.LastUpdate > t.LastUpdate && now - o.LastUpdate < TimeSpan.FromMinutes(2)
-                                       && o.Pos is { } op && ThreatGeo.Km(op, tp) <= 25);
+                                       && o.Pos is { } op && ThreatGeo.Km(op, tp) <= 25)
+                             .Sum(o => Math.Max(1, o.Count)) >= Math.Max(1, t.Count);
     }
+
+    static readonly Regex WholeCity = new(@"^(?:Київ|Харків|Дніпро|Одеса|Запоріжжя|Миколаїв|Херсон|Суми|Чернігів|Полтава)$");
+
+    // Скільки бортів стоїть точними свіжими (≤5 хв) мітками в радіусі km від точки.
+    int FreshExactNear((double lat, double lon) pos, double km, DateTime now) =>
+        _active.Values.Where(t => t.Kind is ThreatKind.Drone or ThreatKind.Target && t.Zone == "UA" && !t.Approx && !t.Launch && !t.Down
+                                  && now - t.LastUpdate < TimeSpan.FromMinutes(5) && (t.DrawPos(now) ?? t.Pos) is { } p && ThreatGeo.Km(p, pos) <= km)
+                      .Sum(t => Math.Max(1, t.Count));
+
+    static bool InOblast(string? poly, string en) => poly == en || en == "Kiev" && poly == "Kiev City";
+    static bool KyivPair(string? a, string? b) => a is { } x && b is { } y && (x.StartsWith("Київ") && y.StartsWith("Київ"));
 
     // Скільки бортів уже стоїть точними мітками (не «центр області») в області точки.
     int ExactDronesIn((double lat, double lon) pos, DateTime now)
     {
         var obl = OblastGeo.Region(pos.lat, pos.lon);
         return _active.Values.Where(t => t.Kind is ThreatKind.Drone or ThreatKind.Target && t.Zone == "UA" && !t.Approx && !t.Launch && !t.Down
-                                         && t.Pos is { } p && now - t.LastUpdate < TimeSpan.FromMinutes(10) && OblastGeo.Region(p.lat, p.lon) == obl)
+                                         && t.Pos is { } p && now - t.LastUpdate < TimeSpan.FromMinutes(10) && (OblastGeo.Region(p.lat, p.lon) is var r && (r == obl || KyivPair(r, obl))))
                              .Sum(t => Math.Max(1, t.Count));
     }
 

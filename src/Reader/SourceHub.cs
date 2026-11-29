@@ -678,7 +678,9 @@ public sealed class SourceHub
         + @"|(?<!\p{L})прийш(?:ов|ла|ли)\s+(?:в|у|на|по)(?!\p{L})|(?<!\p{L})було\s+(?:~|близько\s+|щонайменше\s+|до\s+)?\d+(?:-\d+)?\s*(?:х\s*)?(?:балістичн|ракет)", RegexOptions.IgnoreCase);
     static readonly Regex CalmSeg = new(
         @"(?<!\p{L})(?:чисто|загроз\p{L}*\s+(?:\p{L}+\s+){0,3}?(?:немає|нема|нет)|(?:немає|нема|нет)\s+(?:\p{L}+\s+)?загроз\p{L}*"
-        + @"|не\s+фікс\p{L}*|не\s+фиксир\p{L}*|перестал\p{L}*\s+фиксир\p{L}*|перестав\p{L}*\s+фікс\p{L}*|зник\p{L}*\s+з\s+радар\p{L}*|пропал\p{L}*\s+с\s+радар\p{L}*)(?!\p{L})",
+        + @"|не\s+фікс\p{L}*|не\s+фиксир\p{L}*|перестал\p{L}*\s+фиксир\p{L}*|перестав\p{L}*\s+фікс\p{L}*|зник\p{L}*\s+з\s+радар\p{L}*|пропал\p{L}*\s+с\s+радар\p{L}*"
+        // «Наче все біля Києва», «Схоже все», «Вроде всё» (28.11 16:58: стало «Шахед ×2 Київ») — ціль скінчилась.
+        + @"|^\W*(?:наче|схоже|здається|ніби|начебто|вроде|похоже|кажется)\s+(?:все|усе|всё)(?:\s+(?:біля|над|у|в|по|около|возле)\s+[\p{L}'ʼ’\-]+)?\W*$)(?!\p{L})",
         RegexOptions.IgnoreCase);
     static readonly Regex NotFixed = new(@"не\s+фікс|не\s+фиксир|перестал\p{L}*\s+фиксир|перестав\p{L}*\s+фікс|зник\p{L}*\s+з\s+радар|пропал\p{L}*\s+с\s+радар", RegexOptions.IgnoreCase);
 
@@ -779,12 +781,34 @@ public sealed class SourceHub
     readonly Dictionary<string, (string place, (double lat, double lon) pos, ThreatKind kind, DateTime at)> _lastPlaced = new(StringComparer.OrdinalIgnoreCase);
     static readonly TimeSpan StatusTtl = TimeSpan.FromMinutes(12);
 
+    // Що канал щойно писав: той самий «+1 реактивний на Нікополь» ще раз за пів хвилини (28.11: @Karkivw через 8 с,
+    // @ShahedChernihiv через 6 с, @Radar_Dnipra через 25 с) — подвійний пост, а не ще один борт. Пізніший повтор
+    // (2–6 хв) у потоці з Брянщини — часто справді новий, його не чіпаємо.
+    readonly Dictionary<string, DateTime> _recentText = new(StringComparer.OrdinalIgnoreCase);
+    static readonly TimeSpan RepeatTtl = TimeSpan.FromSeconds(90);
+
+    bool Repeat(SourceInfo src, string text, DateTime at)
+    {
+        // Лише пости «+2 на X», «ще 2 на X», «нові реактивні…»: звичайний повтор («Далі Лозова») — це оновлення
+        // тієї ж цілі (і тримає її живою), а повтор із «+» ставив ще одну.
+        if (!Slang.NewTarget(Clean(text))) return false;
+        var norm = Regex.Replace(Clean(text).ToLowerInvariant(), @"[^\p{L}\d+]+", " ").Trim();
+        if (norm.Length < 4) return false;
+        var key = src.User + "|" + norm;
+        bool rep = _recentText.TryGetValue(key, out var was) && at - was >= TimeSpan.Zero && at - was <= RepeatTtl;
+        _recentText[key] = at;
+        if (_recentText.Count > 4000)
+            foreach (var k in _recentText.Where(p => at - p.Value > RepeatTtl).Select(p => p.Key).ToList()) _recentText.Remove(k);
+        return rep;
+    }
+
     /// Основний вхід: повідомлення з каналу каталогу. Спершу — рядки-статуси («мінус», «-1»,
     /// «кружляє»), решта поста («Цей мінус. ⏎ Реактив на Дніпро») йде у звичайний розбір.
     public HubResult Process(SourceInfo src, string text, DateTime at)
     {
         lock (_gate)
         {
+            if (Repeat(src, text, at)) return new HubResult(HubVerdict.Noise, [], "повтор поста каналу");
             var statuses = new List<HubStatus>();
             bool missiles = false;
             var rest = new List<string>();
@@ -1019,6 +1043,12 @@ public sealed class SourceHub
                 var (items, sum) = perOblast.GetValueOrDefault(obl);
                 perOblast[obl] = (items + 1, sum + Math.Max(1, count));
             }
+            // «Сирець, Нивки, Лук'янівка», «Ірпінь, Буча» (київські канали, 28.11 17:00) — один дрон і місця
+            // поруч, якими він летить, а не три цілі: з голого переліку в одному рядку без чисел беремо перше
+            // місце, сусідні (≤6 км) відкидаємо. Списки-маркери (◼◻) і далекі місця — як і раніше, окремо.
+            var cleanLines = clean.Split('\n');
+            bool bulletList = Regex.IsMatch(clean, "[◼◻▪•▫■□]");
+            var bareFirst = new Dictionary<int, (double lat, double lon)>();
             foreach (var ev in events)
             {
                 (string name, double lat, double lon)? g;
@@ -1077,6 +1107,13 @@ public sealed class SourceHub
                 }
                 placed++;
                 var pos = (gp.lat, gp.lon);
+                if (bare && !bulletList && ev.Count <= 1 && ev.Raw.Trim() is { Length: > 0 } seg
+                    && Array.FindIndex(cleanLines, l => l.Contains(seg)) is var li and >= 0
+                    && !Regex.IsMatch(cleanLines[li], @"(?:^|[,;]\s*)\d")) // «1 Троєщина, 1 Вишгород» — окремі
+                {
+                    if (bareFirst.TryGetValue(li, out var bf) && ThreatGeo.Km(bf, pos) <= 6) continue;
+                    bareFirst.TryAdd(li, pos);
+                }
                 var placeObl = Geo.Canonical(OblastGeo.Region(gp.lat, gp.lon)) ?? ev.Oblast;
                 if (ev.Kind is ThreatKind.Drone or ThreatKind.Target) CountForList(placeObl, ev.Count);
                 var kind = ev.Kind;
@@ -1219,6 +1256,9 @@ public sealed class SourceHub
             // Маркери списків (◼◻▪■, блок U+25A0–25FF) лишаються — за ними BareNames впізнає список.
             .Select(l => Regex.Replace(l, @"(?![■-◿])[\p{So}\p{Cs}\p{Cf}︎️⃣‼⁉]+", " "))
             .Select(l => Regex.Replace(l, @"\s{2,}", " ").Trim())
+            // «Київ - реактивний БпЛА над містом. (Жуляни)» (@kpszsu, 28.11 17:09) — район у дужках після крапки
+            // той самий, що й «над містом (Святошин)»: без крапки, інакше лишався центр Києва.
+            .Select(l => Regex.Replace(l, @"(?<=\p{L})\.\s*(?=\(\p{Lu}[^()]{2,40}\)\W*$)", " "))
             .Where(l => l.Length > 0);
         return string.Join("\n", lines).Trim();
     }
