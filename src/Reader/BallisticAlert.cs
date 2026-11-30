@@ -25,7 +25,16 @@ public static class BallisticAlert
     sealed record Entry(DateTime Since, DateTime Last, string? From, string Source);
     static readonly object Gate = new();
     static readonly Dictionary<string, Entry> Active = new();
-    static readonly Dictionary<string, DateTime> CancelledAt = new();
+    static readonly Dictionary<string, (DateTime at, bool ppo)> CancelledAt = new();
+    // Після «працює вороже ППО» ті самі «Загроза балістики з Брянська» ще кілька хвилин доходять від повільніших
+    // каналів (30.11 22:11: @nashe_ppo_monitoring повторив свій пост 22:07 рівно через 3 хв після ППО — друга
+    // тривога в Київ). Нова тривога в цей час — лише коли прямо сказано, що знову/новий пуск.
+    static readonly TimeSpan QuietPpo = TimeSpan.FromMinutes(15);
+    // Канал повторює свою ж «Балістична загроза з Брянська» вже після відбою (29.11 02:43 @raketa_trevoga — той самий
+    // пост, що о 02:17, коли всі писали «відбій») — не нова загроза.
+    static readonly Dictionary<string, DateTime> SourceRaised = new(StringComparer.OrdinalIgnoreCase);
+    static readonly TimeSpan SelfRepost = TimeSpan.FromMinutes(30);
+    static readonly Regex Renewed = new(@"повторн|знову|знов(?!\p{L})|ще\s+раз|нов\p{L}*\s+(?:загроз|пуск)|ще\s+одн|пуск(?:и|ів)?\s+(?:зафіксован|був|відбувся)|повторно|снова|опять", RegexOptions.IgnoreCase);
     // Остання відміна через вороже ППО: які області й коли.
     static DateTime _ppoAt = DateTime.MinValue;
     static string[] _ppoOblasts = Array.Empty<string>();
@@ -210,8 +219,11 @@ public static class BallisticAlert
     }
 
     /// Нова/повторна загроза → області, де вона щойно ПОЧАЛАСЬ (для постів і сповіщень).
-    public static string[] Raise(IReadOnlyCollection<string> oblasts, string? from, string source, DateTime now)
+    public static string[] Raise(IReadOnlyCollection<string> oblasts, string? from, string source, DateTime now, string? text = null)
     {
+        bool renewed = text is not null && Renewed.IsMatch(text);
+        DateTime? mine = null;
+        lock (Gate) { if (SourceRaised.TryGetValue(source, out var sr) && now - sr < SelfRepost) mine = sr; SourceRaised[source] = now; }
         var fresh = new List<string>();
         lock (Gate)
         {
@@ -219,7 +231,7 @@ public static class BallisticAlert
             foreach (var o in oblasts)
             {
                 if (Active.TryGetValue(o, out var e)) Active[o] = e with { Last = now, From = from ?? e.From };
-                else if (CancelledAt.TryGetValue(o, out var c) && now - c < Quiet) continue; // перепост після відбою
+                else if (CancelledAt.TryGetValue(o, out var c) && (now - c.at < Quiet || !renewed && (c.ppo && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
                 else { Active[o] = new Entry(now, now, from, source); fresh.Add(o); }
             }
             if (fresh.Count > 0) _ppoOblasts = _ppoOblasts.Except(fresh).ToArray();
@@ -234,7 +246,7 @@ public static class BallisticAlert
         {
             Expire(now);
             var gone = Active.Keys.Where(k => oblasts.Count == 0 || oblasts.Contains(k)).ToArray();
-            foreach (var k in gone) { Active.Remove(k); CancelledAt[k] = now; }
+            foreach (var k in gone) { Active.Remove(k); CancelledAt[k] = (now, enemyPpo); }
             if (enemyPpo && gone.Length > 0) { _ppoAt = now; _ppoOblasts = _ppoOblasts.Union(gone).ToArray(); }
             return gone;
         }

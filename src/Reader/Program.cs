@@ -657,7 +657,7 @@ if (args.Length >= 2 && args[0].Equals("ballreplay", StringComparison.OrdinalIgn
             if (kind == BallisticAlert.Kind.Threat)
             {
                 var from = BallisticAlert.SiteOf(text)?.name;
-                var fresh = scope.Length > 0 ? BallisticAlert.Raise(scope, from, ch, at) : Array.Empty<string>();
+                var fresh = scope.Length > 0 ? BallisticAlert.Raise(scope, from, ch, at, text) : Array.Empty<string>();
                 Console.WriteLine($"{at:HH:mm:ss} ☄ {(fresh.Length > 0 ? "ТРИВОГА " + BallisticAlert.Names(fresh) : scope.Length == 0 ? "(області невідомі)" : "(ще діє)"),-48} @{ch}: {one}");
                 if (showPosts && fresh.Length > 0) foreach (var cc in sims) await SimPost(cc, cc.BallisticPost(from, fresh, at));
             }
@@ -3390,7 +3390,7 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
         var scope = BallisticAlert.ScopeOf(localCanon, text, now);
         if (scope.Length == 0) { Ui.Line(ConsoleColor.DarkYellow, $"☄  [{time}] {src} · загроза балістики — не знаю, яких областей (без району пуску)"); return; }
         var from = BallisticAlert.SiteOf(text)?.name;
-        var fresh = BallisticAlert.Raise(scope, from, src, now);
+        var fresh = BallisticAlert.Raise(scope, from, src, now, text);
         if (fresh.Length == 0) return; // та сама загроза ще діє (перепост) — уже сказали
         Ui.Line(ConsoleColor.Red, $"☄  [{time}] {src} · ЗАГРОЗА БАЛІСТИКИ{(from != null ? $" ({from})" : "")} → {BallisticAlert.Names(fresh)}");
         MapWriter.Write(MapPath, tracker, MyDistrict, now); // застосунок: state.ballThreat
