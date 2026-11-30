@@ -563,6 +563,8 @@ if (args.Length >= 2 && args[0].Equals("why", StringComparison.OrdinalIgnoreCase
     {
         Console.WriteLine($"{t.Replace("\n", " ⏎ "),-60} → shot={Slang.ShotCount(t)?.ToString() ?? "-"} lost={Slang.LostCount(t)?.ToString() ?? "-"} ball={BallisticAlert.Classify(t)}"
             + $" launch={(LaunchMention(t) ? "так" : "-")} kinds={string.Join(",", ThreatParser.Parse(t).Select(e => e.Kind + ":" + (e.City ?? e.Oblast ?? "?")))}");
+        var kyw = KyivMonitor.Analyze(t);
+        Console.WriteLine($"   київський монітор: {kyw.Signal} {kyw.Kind} · загроза балістики {(Slang.BallisticThreat(t) ? "так" : "-")} · сирена {(KhBallisticAlarm(kyw) ? "ТАК" : "-")}");
         if (OfficialReports.Parse(t) is { } rep) Console.WriteLine("   звіт ПС: " + rep);
         if (BallisticAlert.Classify(t) == BallisticAlert.Kind.Threat)
             Console.WriteLine($"   балістика: зона {BallisticAlert.Names(BallisticAlert.ScopeOf(Array.Empty<string>(), t))} · пуск {BallisticAlert.SiteOf(t)?.name ?? "?"}");
@@ -3634,6 +3636,10 @@ bool SeenRecently(string text)
     return false;
 }
 
+// Загроза балістики з місцевого каналу — тривога лише як і по областях (BallisticAlert): не прогноз, не новина, не розмова.
+static bool KhBallisticAlarm(KhEvent e) =>
+    e.Kind == ThreatKind.Ballistic && Slang.BallisticThreat(e.Raw) && BallisticAlert.Classify(e.Raw) == BallisticAlert.Kind.Threat;
+
 // Общая обработка события KharkivMonitor/KyivMonitor: пульс / тихо / тревога+push.
 async Task HandleKh(KhEvent e, string src, string time, string zone)
 {
@@ -3649,6 +3655,14 @@ async Task HandleKh(KhEvent e, string src, string time, string zone)
     {
         Ui.Line(ConsoleColor.DarkGray, $"·  [{time}] {src} — новина/реклама, пропуск"); // пульс
         await CityPost(null); // хіба що «працює ППО»
+        return;
+    }
+    // Прогноз чи новина про балістику («Є попередження про можливий балістичний обстріл Києва цієї/наступної ночі»,
+    // «8 балістичних ракет кілька днів тому вдарили по ТЕЦ») — не загроза зараз: без сирени й поста (30.11 20:26,
+    // @chyste_neboo: хибна «⚠️ Загроза балістики» в Київ). Той самий фільтр, що й для загрози по областях.
+    if (e.Kind == ThreatKind.Ballistic && Slang.BallisticThreat(e.Raw) && !KhBallisticAlarm(e))
+    {
+        Ui.Line(ConsoleColor.DarkGray, $"·  [{time}] {src} — прогноз/новина про балістику, без тривоги");
         return;
     }
     // «Загроза балістики» — попередження без цілі на карті: ракету ще не запустили.
