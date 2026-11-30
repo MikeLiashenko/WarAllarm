@@ -3487,11 +3487,15 @@ async Task HandleHub(SourceInfo si, string text, string src, string time, int ms
         case HubVerdict.AllClear:
             // Відбій від місцевого спостерігача: прибираємо «затихлі» (>2 хв) цілі ЙОГО області.
             // Без області (агрегатор) — лише в журнал: загальний відбій дає офіційний API.
+            // Але не там, де офіційна тривога ще діє: «Отбой» дніпровського каналу (29.11 08:42) — про Дніпро,
+            // а шахеди біля Павлограда й Синельникового летіли далі (знімало 8 бортів).
             int gone = 0;
+            var stillAlarm = LaunchGroups.InAlarm;
             if (r.ClearOblast is { } co && co != "*")
                 gone = tracker.SweepWhere(t => t.Zone == "UA" && t.Oblast != null
                     && string.Equals(t.Oblast, co, StringComparison.OrdinalIgnoreCase)
-                    && now - t.LastUpdate > TimeSpan.FromMinutes(2)).Count;
+                    && now - t.LastUpdate > TimeSpan.FromMinutes(2)
+                    && !(stillAlarm is not null && t.Pos is { } sp && stillAlarm(sp.lat, sp.lon))).Count;
             Ui.Line(ConsoleColor.Green, $"✅ [{time}] {src} · відбій{(r.ClearOblast is { } o && o != "*" ? $" ({o})" : "")}{(gone > 0 ? $" — прибрано цілей: {gone}" : "")}");
             if (gone > 0) { MapWriter.SourcesJson = hub.Json(now); MapWriter.Write(MapPath, tracker, MyDistrict, now); }
             return;

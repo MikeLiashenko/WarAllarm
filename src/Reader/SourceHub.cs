@@ -60,7 +60,7 @@ public static class SourceCatalog
         ["dnipro_alerts"] = R("dnipro_alerts", "Дніпропетровська"),
         ["Radar_Dnipra"] = R("Radar_Dnipra", "Дніпропетровська"),
         ["nikalert"] = R("nikalert", "Дніпропетровська"), // Нікополь (не Миколаїв!): Марганецька, Покровська ТГ, Мар'ївка
-        ["shovnebi"] = R("shovnebi"),
+        ["shovnebi"] = R("shovnebi", "Дніпропетровська", "Запорізька"), // «Шо в небі»: Дніпро, Самар, Васильківка, Запоріжжя (30.11: «Кислянка» → Кислиця на Одещині)
         ["kramatorsk_radar"] = R("kramatorsk_radar", "Донецька"),
         ["operatyvnyi_donbas"] = R("operatyvnyi_donbas", "Донецька"),
         ["korostentoday"] = R("korostentoday", "Житомирська"),
@@ -674,7 +674,7 @@ public sealed class SourceHub
     }
     // «Повний пакет 8 ракет прийшов в районі ТЕЦ-4», «Було 8 балістичних ракет» — звіт після удару, а не ціль
     // (25.11: нова група «Балістика ×8» на карті вже після вибухів).
-    static readonly Regex Impact = new(@"удар(?:и|ів|ом|ами)? по|приліт|прилет|влучанн|загибл|загинул|поранен|за попередньою інформацією|—\s*терехов"
+    static readonly Regex Impact = new(@"момент\s+(?:удар|влуч|прильот|прилет|вибух)|удар(?:и|ів|ом|ами)? по|приліт|прилет|влучанн|загибл|загинул|поранен|за попередньою інформацією|—\s*терехов"
         + @"|(?<!\p{L})прийш(?:ов|ла|ли)\s+(?:в|у|на|по)(?!\p{L})|(?<!\p{L})було\s+(?:~|близько\s+|щонайменше\s+|до\s+)?\d+(?:-\d+)?\s*(?:х\s*)?(?:балістичн|ракет)", RegexOptions.IgnoreCase);
     static readonly Regex CalmSeg = new(
         @"(?<!\p{L})(?:чисто|загроз\p{L}*\s+(?:\p{L}+\s+){0,3}?(?:немає|нема|нет)|(?:немає|нема|нет)\s+(?:\p{L}+\s+)?загроз\p{L}*"
@@ -898,15 +898,28 @@ public sealed class SourceHub
             var clean = Slang.Normalize(Clean(text));
             if (clean.Length == 0 || Fundraise.IsMatch(clean) && clean.Length > 60)
             { st.Noise++; return new(HubVerdict.Noise, [], "шум"); }
+            if (LevelOnly(text))
+            { st.Noise++; return new(HubVerdict.Noise, [], "колір рівня тривоги"); }
+            // «🔴 Шосткинський р-н ⏎ Рівень підвищено до червоного» — зміна рівня тривоги району, а не ціль у ньому.
+            if (Regex.IsMatch(text, @"(?:рівень|уровень)\s+(?:тривоги\s+|тревоги\s+)?(?:підвищено|знижено|повышен|понижен|змінено)\p{L}*\s+до\s", RegexOptions.IgnoreCase)
+                && !DroneWord.IsMatch(clean) && !RocketWord.IsMatch(clean) && clean.Length < 200)
+            { st.Noise++; return new(HubVerdict.Noise, [], "рівень тривоги (є з офіційного API)"); }
             // «🗞 …» — рубрика новин (@nikalert); «удар по Новобаварському району — Терехов» — постфактум.
             // «⚡️Прилет Новобаварском районе», «є загиблі. — Терехов» — постфактум навіть коротко: ціль
             // уже не летить, а «Терехов» ставав селом Терни.
             // «Наслідки вчорашньої атаки по підприємству на Хмельниччині, – ДСНС» (27.11, @khmlv) — коротка, але постфактум.
-            if (Regex.IsMatch(clean, @"наслідк\w*\s+(?:\p{L}+\s+){0,2}(?:атак|удар|обстріл)|вчорашн\w*\s+(?:\p{L}+\s+)?(?:атак|удар|обстріл)|[–—-]\s*(?:дснс|ова|ова\.|поліці\w*|нацполіці\w*)\s*\.?\s*$", RegexOptions.IgnoreCase))
+            // «🌾 Пожежа сталася у зерносушці на Житомирщині, – ДСНС. ⏎ У селі…» (29.11) — підпис у кінці будь-якого рядка.
+            if (Regex.IsMatch(clean, @"наслідк\w*\s+(?:\p{L}+\s+){0,2}(?:атак|удар|обстріл)|вчорашн\w*\s+(?:\p{L}+\s+)?(?:атак|удар|обстріл)|[–—-]\s*(?:дснс|ова|ова\.|поліці\w*|нацполіці\w*)\s*\.?\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline))
             { st.News++; return new(HubVerdict.News, [], "новина постфактум"); }
             if (text.TrimStart().StartsWith("🗞") || Impact.IsMatch(clean) && clean.Length < 200
                 || AfterNews.IsMatch(clean) && clean.Length > 70 || Summary.IsMatch(clean) || Quote.IsMatch(clean))
             { st.News++; return new(HubVerdict.News, [], "новина (не жива загроза)"); }
+
+            // Літак, а не ціль: «Ця СУ-34 пролітає ТОТ Маріуполь, курс в напрямку ТОТ Бердянськ» (29.11, @eyes_everywhere_ua —
+            // «Ціль» над Бердянськом щохвилини). Пуски КАБ/ракет з нього — окремі пости зі словом «КАБ»/«ракета».
+            if (Regex.IsMatch(clean, @"(?<!\p{L})(?:су|ту|міг|миг|mig|su|tu)[-\s]?\d{2}|(?<!\p{L})(?:борт|літак|самолет|петух)\p{L}*", RegexOptions.IgnoreCase)
+                && !DroneWord.IsMatch(clean) && !RocketWord.IsMatch(clean) && !Regex.IsMatch(clean, @"бомб|умпк|фаб", RegexOptions.IgnoreCase))
+            { st.Noise++; return new(HubVerdict.Noise, [], "авіація (не ціль у повітрі)"); }
 
             // Погода й загальні новини без жодного слова про засоби («27 листопада на Харківщині температура…
             // від 4° морозу» від @zlatopil24_7 ставало «ціль ×27 на Харківщині», 27.11).
@@ -1241,6 +1254,27 @@ public sealed class SourceHub
     {
         foreach (var k in _clusters.Where(p => now - p.Value.Last > Window).Select(p => p.Key).ToList())
             _clusters.Remove(k);
+    }
+
+    // Рівень тривоги, а не ціль: «Камʼянське 🟨 ⏎ Дніпро 🟧», «Самар червоний 🟥», «Кам'янське світлішаємо» (@dnipro_alerts,
+    // 29–30.11: «ціль» у центрі міста щоразу, як змінювався колір). Пост лише з таких рядків — шум; поруч зі справжнім
+    // рядком («Дніпро 🟥 ⏎ Всі три на місто») вони лишаються: дають місто для «на місто».
+    // Квадрати — пари сурогатів: лише альтернацією, не класом [..] (клас ловив би будь-яке емодзі: 🟢, 💥, 🚨).
+    const string LevelSq = @"(?:🟥|🟧|🟨|🟩)";
+    const string LevelColor = @"(?:червоний|червона|червоне|помаранчевий|жовтогарячий|жовтий|зелений|красный|оранжевый|желтый)";
+    static readonly Regex LevelLine = new(
+        @"^\W*\p{Lu}[\p{L}'’ʼ\-]+(?:\s+\p{Lu}[\p{L}'’ʼ\-]+)?\s*(?:та\s+навколо\s*)?[-–—]?\s*"
+        + @"(?:" + LevelColor + @"(?:\s+(?:знов|знову|ще|тимчасово))*(?:\s*" + LevelSq + @")*|(?:знов|знову|ще|тимчасово)?\s*" + LevelSq + @"+|(?:тимчасово\s+)?світлішаєм?о?)\s*\.?\s*$",
+        RegexOptions.IgnoreCase);
+    static bool LevelOnly(string text)
+    {
+        var ls = text.Replace("\r", "").Split('\n').Select(l => l.Trim())
+            .Where(l => l.Length > 0 && !SigLine.IsMatch(l) && !Regex.IsMatch(l, @"^[\p{So}\p{Cs}\p{P}\s‍ㅤ]+$")).ToList();
+        // «Дніпро помаранчевий 🟧 ⏎ Дорозвідка» — колір і дорозвідка, цілі ще не названо.
+        // Червоний — пряма загроза місту (дрон летить туди): лишається ціллю, як і було.
+        if (ls.Any(l => Regex.IsMatch(l, @"🟥|червон|красн", RegexOptions.IgnoreCase))) return false;
+        return ls.Count > 0 && ls.Any(l => LevelLine.IsMatch(l))
+            && ls.All(l => LevelLine.IsMatch(l) || Regex.IsMatch(l, @"^\W*(?:дорозвідк|доразведк|без\s+загроз)\p{L}*\W*$", RegexOptions.IgnoreCase));
     }
 
     // Прибрати підписи/емодзі-рамки, лишити суть.

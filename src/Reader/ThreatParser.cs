@@ -111,7 +111,19 @@ public static class ThreatParser
         string? oblast = defaultOblast; // текущий контекст области (из заголовка "Xщина:")
         int prevMark = 0, mark = 0;
         Altitude.Info? alt = null;
+        // Тип із заголовка: «🚀Харківщина (Бандеролі):», «❗❗️ РАКЕТЫ Бандероль курсом:» — рядки під ним без
+        // засобу («→Чугуїв/Харків (2х)», «на Шевченково, Чугуев») — це ракети, а не шахеди (30.11 11:02).
+        (ThreatKind kind, string? extra)? headKind = null;
+        int headFrom = int.MaxValue;
         void Stamp() => StampAltitude(events, prevMark, mark, alt);
+        void ApplyHead()
+        {
+            if (headKind is { } hkd)
+                for (int i = headFrom; i < events.Count; i++)
+                    if (events[i].Kind == ThreatKind.Target && !Regex.IsMatch(events[i].Raw, DroneRe, RegexOptions.IgnoreCase))
+                        events[i] = events[i] with { Kind = hkd.kind, Extra = events[i].Extra ?? hkd.extra };
+            headKind = null;
+        }
 
         foreach (var raw in Slang.Normalize(post).Split('\n'))
         {
@@ -160,8 +172,20 @@ public static class ThreatParser
             if (!Regex.IsMatch(low, @"\bна\b"))
             {
                 var c = Geo.Canonical(line);
-                if (c != null) { oblast = c; continue; }
+                if (c != null) { ApplyHead(); oblast = c; continue; }
+                // «🚀Харківщина (Бандеролі):» — область і засіб у дужках.
+                if (Regex.Match(line, @"^(.*?)\s*\(([^)]{3,30})\)\s*:?\s*$") is { Success: true } hp && Geo.Canonical(hp.Groups[1].Value) is { } hpo)
+                {
+                    ApplyHead();
+                    oblast = hpo;
+                    headKind = HeadKind(hp.Groups[2].Value);
+                    headFrom = events.Count;
+                    continue;
+                }
             }
+            // «❗❗️ РАКЕТЫ Бандероль курсом:», «Ракети:» — засіб без місця, далі перелік місць.
+            if (line.TrimEnd().EndsWith(':') && HeadKind(line) is { } hk && ParseTargetLine(line.TrimEnd().TrimEnd(':'), oblast) is not { City: not null })
+            { ApplyHead(); headKind = hk; headFrom = events.Count; continue; }
             // Инлайн "Область - <...> на Місто"  либо  "Місто - обережно"
             if (Regex.IsMatch(line, @"\s[-—–]\s"))
             {
@@ -214,6 +238,7 @@ public static class ThreatParser
             if (t != null) events.Add(t);
         }
         Stamp();
+        ApplyHead();
 
         // «Ракети на Луцьк та Рівне» — дві цілі. Але «реактивний між Корюківка та Сновськ», «БпЛА між
         // Кушугумом та Балабине» — ОДНА ціль між ними (26.11: дві мітки за 3 км одна від одної).
@@ -221,6 +246,15 @@ public static class ThreatParser
             ? Between(e.Raw) ? new[] { e with { City = $"{e.City}/{also}", AlsoAt = null } }
               : new[] { e with { AlsoAt = null }, e with { City = also, AlsoAt = null } }
             : new[] { e }).ToList();
+    }
+
+    /// Ракетний засіб у заголовку (бандероль, крилата, ракети, КАБ) — для рядків під ним.
+    static (ThreatKind kind, string? extra)? HeadKind(string s)
+    {
+        var w = WeaponCatalog.Match(s);
+        var k = w?.Kind ?? DetectKind(s);
+        if (k is not (ThreatKind.Missile or ThreatKind.Kab)) return null;
+        return (k, w is { } ww ? WeaponCatalog.DisplayName(ww) : null);
     }
 
     static bool Between(string raw) => Regex.IsMatch(raw, @"(?<!\p{L})(?:між|поміж|межи|между)\s", RegexOptions.IgnoreCase);
@@ -240,7 +274,7 @@ public static class ThreatParser
         int count = 1;
         // Кол-во в начале строки: «3 БпЛА» и множитель «2х/2x/2×» (формат @rozvidkaneba).
         // Але «16 Фонтана/Лиманка» — це зупинка в Одесі (16-та станція Великого Фонтану), а не 16 цілей.
-        var mc = Regex.Match(line, @"^\s*(?:(?:і\s+)?ще\s+|\+\s*)?(\d+)(?!\d|\s*(?:-?(?:а|та|ти)\s+)?(?:фонтан|станці|ст\.\s|км\b|хв|м(?!\p{L})|(?:січн|лют|берез|квіт|травн|черв|лип|серп|верес|жовт|листопад|груд)\p{L}*))\s*[хx×]?\s*(?=\S)", RegexOptions.IgnoreCase); // «Ще 2 балістики», «+3»; «1800м на Вербове» — висота; «27 листопада» — дата
+        var mc = Regex.Match(line, @"^\s*(?:(?:і\s+)?ще\s+|\+\s*)?(\d+)(?!\d|[:.]\d|\s*(?:-?(?:а|та|ти)\s+)?(?:фонтан|станці|ст\.\s|км\b|хв|м(?!\p{L})|(?:січн|лют|берез|квіт|травн|черв|лип|серп|верес|жовт|листопад|груд)\p{L}*))\s*[хx×]?\s*(?=\S)", RegexOptions.IgnoreCase); // «Ще 2 балістики», «+3»; «1800м на Вербове» — висота; «27 листопада» — дата; «13:07 - Реактив на Козятин» — час (30.11: ×13)
         if (mc.Success) int.TryParse(mc.Groups[1].Value, out count);
         // «З'явилися 2 бандеролі на Самар», «Павлоград, 4 бандеролі …» — число перед засобом усередині рядка.
         else if (Regex.Match(line, @"(?<![\p{L}\d\-])(\d{1,2})\s*[хx×]?\s+" + Slang.Weapon, RegexOptions.IgnoreCase) is { Success: true } mw)
@@ -296,6 +330,13 @@ public static class ThreatParser
                 // «на Чернігівщину з Брянщини» — звідки (з Росії), а не друге місце.
                 || Regex.IsMatch(ot.Value, @"^\S+\s+(?:з|із|зі|від)\s+(?:брянщин|курщин|бєлгородщин|білгородщин|белгородщин|орловщин|смоленщин|рос[іи]|рф\b)\p{L}*\W*$", RegexOptions.IgnoreCase)))
             city = ot.Groups[1].Value;
+        // «на Броварський район Київщини», «на Ічню Чернігівщини» — область уточнює місце, а не друге місце
+        // (30.11 12:07: «Броварський район Київщини» ставав Броварками на Полтавщині).
+        // Лише назва з великої перед областю: не «на північ Київщини», не «Олександрія з Полтавщини» (звідки).
+        if (city != null && Regex.Match(city, @"^((?-i:\p{Lu})[^,]*?)\s+([\p{L}'’\-]+(?:щин|ччин)(?:и|і|ы))$", RegexOptions.IgnoreCase) is { Success: true } co
+            && !Regex.IsMatch(co.Groups[1].Value, @"(?<!\p{L})(?:з|із|зі|від|до|в|у|на|через|повз|межі|кордоні)$", RegexOptions.IgnoreCase)
+            && Geo.Canonical(co.Groups[2].Value) is { } cob)
+        { city = co.Groups[1].Value.Trim(' ', ','); oblast = cob; }
         // «Ракети на Луцьк та Рівне» — дві цілі.
         string? also = null;
         if (city != null && Regex.Match(city, @"^(" + Name + @")\s+(?:та|і|й)\s+(" + Name + @")\b") is { Success: true } two)

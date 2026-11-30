@@ -120,7 +120,8 @@ public static class Audit
                 if (s.Circling) tr.MarkCircling(s.Pos, s.Kind, at); else tr.MarkShot(s.Pos, s.Kind, s.Shot, at, si.User, s.Lost);
             if (r.MissilesDone) tr.SweepWhere(t => t.Kind == ThreatKind.Missile && at - t.LastUpdate > TimeSpan.FromMinutes(1));
             if (r.Verdict == HubVerdict.AllClear && r.ClearOblast is { } co && co != "*")
-                tr.SweepWhere(t => t.Zone == "UA" && t.Oblast != null && string.Equals(t.Oblast, co, StringComparison.OrdinalIgnoreCase) && at - t.LastUpdate > TimeSpan.FromMinutes(2));
+                tr.SweepWhere(t => t.Zone == "UA" && t.Oblast != null && string.Equals(t.Oblast, co, StringComparison.OrdinalIgnoreCase) && at - t.LastUpdate > TimeSpan.FromMinutes(2)
+                                   && !(zones && t.Pos is { } sp && tl.InAlarm(sp.lat, sp.lon)));
             if (pb - Bort() >= 8)
             {
                 var one0 = text.Replace("\n", " ⏎ ");

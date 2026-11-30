@@ -82,6 +82,7 @@ public static class Slang
     {
         var lines = text.Replace("\r", "").Split('\n');
         string? listOf = null;
+        string arrowWhat = "БпЛА";
         for (int i = 0; i < lines.Length; i++)
         {
             // Латинські двійники в кириличному слові: «Kиїв», «Xарків».
@@ -99,10 +100,15 @@ public static class Slang
                 if (ListItem.Match(l) is { Success: true } li) l = $"{li.Groups["n"].Value} {listOf} на {li.Groups["place"].Value.Trim()}";
                 else listOf = null;
             }
+            // «🚀Харківщина (Бандеролі): ⏎ →Чугуїв/Харків (2х)» — стрілки під таким заголовком — ракети, а не БпЛА
+            // (30.11 11:02: дві бандеролі на Чугуїв ставали шахедами). Наступний заголовок («✈️Сумщина:») — знову дрони.
+            if (ArrowHead.Match(l) is { Success: true } ah)
+                arrowWhat = ah.Groups["what"].Value is var hw && Regex.IsMatch(hw, "бандерол", O) ? "бандероль"
+                    : Regex.IsMatch(hw, @"(?<!\p{L})каб", O) ? "КАБ" : Regex.IsMatch(hw, "ракет|крилат|калібр|х-?\\d", O) ? "ракета" : "БпЛА";
             if (Chain.Match(l) is { Success: true } ch)
                 l = $"{Regex.Replace(ch.Groups["what"].Value.Trim(), B + @"шах\w*" + E, "шахед", O)} на {ch.Groups["to"].Value}";
             else if (WeaponArrow.Match(l) is { Success: true } wa) l = $"{wa.Groups["what"].Value.Trim()} на {wa.Groups["to"].Value.Trim()}";
-            else if (Arrow.Match(l) is { Success: true } a) l = ArrowLine(a.Groups["body"].Value, a.Groups["note"].Value);
+            else if (Arrow.Match(l) is { Success: true } a) l = ArrowLine(a.Groups["body"].Value, a.Groups["note"].Value, arrowWhat);
             else if (Careful.Match(l) is { Success: true } c) l = $"{c.Groups["what"].Value.Trim(' ', '.', '!')} біля {c.Groups["place"].Value}";
             else if (PlaceCircling.Match(l) is { Success: true } p) l = $"кружляє над {p.Groups["place"].Value}";
             lines[i] = l;
@@ -111,14 +117,16 @@ public static class Slang
     }
 
     // «Харків/околиці», «2х кружляє» → «2х БпЛА кружляє над Харків/околиці».
-    static string ArrowLine(string body, string note)
+    static readonly Regex ArrowHead = new(@"^\W*\p{Lu}[\p{L}'’ʼ\-]+(?:\s+\p{L}+)?\s*:?\s*(?:\((?<what>[^)]*)\))?\s*:\s*$", O);
+
+    static string ArrowLine(string body, string note, string what = "БпЛА")
     {
         body = body.Trim(' ', '.');
         var n = Regex.Match(note, @"(\d+)\s*[хx×]", O);
         var count = n.Success ? n.Groups[1].Value + "х " : "";
         bool around = Regex.IsMatch(body, @"/\s*(?:р-н|район|околиц\w*)\s*$", O);
         var head = Circling(note) ? "кружляє над" : around ? "в районі" : "на";
-        return $"{count}БпЛА {head} {body}";
+        return $"{count}{what} {head} {body}";
     }
 
     static readonly Regex CircleWord = new(B + @"(?:кружля\w*|кружл\w*)" + E, O);
