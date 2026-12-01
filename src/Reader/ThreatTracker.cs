@@ -327,6 +327,23 @@ public sealed class ThreatTracker
                 isNew = false;
                 if (twin.Kind == ThreatKind.Target && ev.Kind is not ThreatKind.Target) twin.Kind = ev.Kind;
             }
+            // Перед пошуком попередника: інакше група «переїжджає» в центр області, а мітку малює від окупованого півдня
+            // (1.12 11:00: «на Кіровоградщину» — ×30 біля Нікополя).
+            // «10 КР на Полтавщину», «Крилаті ракети на Харківщині» — та сама група, що вже летить точною міткою поруч
+            // (найближча ≤250 км, ≤6 хв; «друга група повз Сумщину» — до найближчої, а не до найбільшої): оновлюємо її число, окремої «Полтавщина (обл.) ×10» не ставимо.
+            if (isNew && ev.Kind == ThreatKind.Missile && (approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal)) && !Slang.NewTarget(ev.Raw)
+                && _active.Values.Where(c => c.Kind == ThreatKind.Missile && c.Zone == "UA" && !c.Launch && !c.Down && !c.Approx && c.Pos is not null
+                                            && !c.LastPlace.EndsWith("(обл.)", StringComparison.Ordinal)
+                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && SameAmmo(ev.Extra, c.Ammo)
+                                            && ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos) <= 250)
+                       .OrderBy(c => ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos)).FirstOrDefault() is { } grp)
+            {
+                _active.Remove(key);
+                _alias.Remove(placeKey);
+                if (ev.Count > grp.Count) grp.Count = ev.Count;
+                grp.LastUpdate = now;
+                return new TrackUpdate(grp, false, TrackSound.None, Note(grp));
+            }
             if (isNew && !approx && Predecessor(ev, pos, now) is { } pred)
             {
                 _active.Remove(key);
@@ -983,6 +1000,9 @@ public sealed class ThreatTracker
     // переїжджає, ×N — найбільше назване число, а не сума.
     Threat? MissileGroup(ThreatEvent ev, (double lat, double lon) pos, DateTime now)
     {
+        // Лише груповий пост («20 КР на Кременчук»); одиночна «Бандероль Золотоноша» — не та група за 200 км.
+        // «Кременчук — 20 крилатих на/повз місто» теж: група з ×3+ — це та, що вже летить, а не нова з півдня.
+        bool heading = ev.Count >= 3;
         Threat? best = null;
         double bestKm = double.MaxValue;
         foreach (var c in _active.Values)
@@ -990,7 +1010,13 @@ public sealed class ThreatTracker
             if (c.Kind != ThreatKind.Missile || c.Zone != "UA" || c.Launch || c.Approx || c.Down || c.Pos is not { } cp) continue;
             if (now - c.LastUpdate > TimeSpan.FromMinutes(8) || !SameAmmo(ev.Extra, c.Ammo)) continue;
             double km = Math.Min(ThreatGeo.Km(cp, pos), ThreatGeo.Km(c.DrawPos(now) ?? cp, pos));
-            if (km < 3 || km > 70) continue;
+            // Крилата летить ~13 км/хв, а канали називають різні місця по ходу групи («Максимівка», «Коломак», «Полтава»,
+            // «Кременчук» за 5 хв): допуск росте з часом від останнього оновлення, але не далі 250 км.
+            double reach = Math.Min(250, 70 + 13 * 1.3 * Math.Max(0, (now - c.LastUpdate).TotalMinutes));
+            // «20 КР на Кременчук» — куди летить, а не де зараз: група під Полтавою (за 130 км) — це вона, а не нова
+            // «з окупованого півдня» (1.12 10:51: ×20 з'явилась за 204 км від Кременчука біля Нікополя).
+            if (heading) reach = 250;
+            if (km < 3 || km > reach) continue;
             if (km < bestKm) { bestKm = km; best = c; }
         }
         return best;
@@ -1001,7 +1027,27 @@ public sealed class ThreatTracker
     // дрона, — це слід, що лишився позаду, а не ще одна ціль (2.11: 3 реактивні — 7 міток).
     bool Superseded(Threat t, DateTime now)
     {
-        if (t.Zone != "UA" || t.Approx || t.Launch || t.Down || t.Orbit || t.Pos is not { } tp) return false;
+        if (t.Zone != "UA" || t.Launch || t.Down || t.Pos is not { } tp0) return false;
+        // Група крилатих «×10», про яку 3 хв мовчать, а свіжіші мітки крилатих поруч (≤200 км) уже несуть стільки ж —
+        // це її слід позаду, а не ще 10 ракет (1.12 11:00: одна хвиля ~20 КР — 136 ракет на карті).
+        if (t.Kind == ThreatKind.Missile && !(t.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase))
+        {
+            // Дві великі групи поруч (≤80 км, ×10+ — ≤150 км) — та сама хвиля, яку різні канали назвали по-різному («Максимівка ×20» і
+            // «Кременчук ×30» обидві біля Полтави, 1.12 11:00): лишається більша.
+            if (t.Count >= 3 && (t.DrawPos(now) ?? tp0) is var tdp
+                && _active.Values.Any(o => o != t && o.Zone == "UA" && o.Kind == ThreatKind.Missile && !o.Launch && !o.Down && o.Count >= 3
+                                         && now - o.LastUpdate < TimeSpan.FromMinutes(4) && SameAmmo(o.Ammo, t.Ammo)
+                                         && (o.Count > t.Count || o.Count == t.Count && string.CompareOrdinal(o.Id, t.Id) < 0)
+                                         && (o.DrawPos(now) ?? o.Pos) is { } op2 && ThreatGeo.Km(op2, tdp) <= (t.Count >= 10 ? 150 : 80)))
+                return true;
+            // Велика група (×3+) — слід уже за 90 с: канали із запізненням ще пишуть про Вільшани, коли та сама група над Полтавою.
+            return now - t.LastUpdate >= (t.Count >= 3 ? TimeSpan.FromSeconds(90) : TimeSpan.FromMinutes(3))
+                && _active.Values.Where(o => o != t && o.Zone == "UA" && o.Kind == ThreatKind.Missile && !o.Launch && !o.Down
+                                             && o.LastUpdate > t.LastUpdate && now - o.LastUpdate < TimeSpan.FromMinutes(3)
+                                             && SameAmmo(o.Ammo, t.Ammo) && (o.DrawPos(now) ?? o.Pos) is { } op && ThreatGeo.Km(op, t.DrawPos(now) ?? tp0) <= 200)
+                                 .Sum(o => Math.Max(1, o.Count)) >= Math.Max(1, t.Count);
+        }
+        if (t.Approx || t.Orbit || t.Pos is not { } tp) return false;
         if (t.Kind is not (ThreatKind.Drone or ThreatKind.Target) || !(IsJet(t.Ammo) || t.Kind == ThreatKind.Target)) return false;
         if (now - t.LastUpdate < TimeSpan.FromMinutes(2)) return false;
         // Група «×3» — слід, коли свіжіші мітки поруч уже несуть усі її борти (28.11 16:55: «3 реактивні на
@@ -1036,7 +1082,11 @@ public sealed class ThreatTracker
     static bool SameAmmo(string? a, string? b)
     {
         static string Norm(string? s) => Regex.Replace((s ?? "").ToLowerInvariant().Replace('x', 'х'), @"[^\p{L}\d]", "") is var n && n.StartsWith("бандерол") ? "бандерол" : n;
-        return a is null || b is null || Norm(a) == Norm(b);
+        // «Ракета (крилата)», «КР» — загальна назва: та сама група, що й «Х-101» в іншого каналу (1.12: одна хвиля
+        // висіла трьома групами — «крилата» ×77, «Х-101» ×32, «бандероль» ×27 в 11:00).
+        // «Бандероль» — сленг для будь-якої крилатої (1.12 харківські канали так звали Х-101 тієї ж хвилі).
+        static bool Generic(string n) => n is "" or "крилата" or "крилаті" or "ракета" or "ракети" or "кр" or "ціль" or "бандерол" || n.StartsWith("крилат");
+        return a is null || b is null || Norm(a) == Norm(b) || Generic(Norm(a)) || Generic(Norm(b));
     }
 
     static void AddTrack(Threat t, (double lat, double lon) p)
