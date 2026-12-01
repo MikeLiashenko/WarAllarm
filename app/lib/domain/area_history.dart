@@ -182,5 +182,12 @@ String fmtSpan(Duration d) {
   if (m < 60) return '$m хв';
   final h = m ~/ 60, mm = m % 60;
   if (h < 24) return mm == 0 ? '$h год' : '$h год $mm хв';
-  return '${h ~/ 24} дн ${h % 24} год';
+  final days = h ~/ 24;
+  // Окуповані (Луганщина, Крим): тривога з 2022 — роки й місяці, а не «1335 дн 18 год».
+  if (days >= 365) {
+    final y = days ~/ 365, mo = (days % 365) ~/ 30;
+    return mo == 0 ? '$y р.' : '$y р. $mo міс';
+  }
+  if (days >= 30) return '${days ~/ 30} міс ${days % 30} дн';
+  return '$days дн ${h % 24} год';
 }

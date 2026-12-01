@@ -9,6 +9,17 @@ public static class AlarmSince
     const string File_ = "alarm_since.json";
     static readonly Dictionary<string, DateTime> Raion = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string, int> Miss = new(StringComparer.OrdinalIgnoreCase);
+    // Область цілком під тривогою (районів у фіді нема): раніше початок не запам'ятовувався — щоопитування «зараз»,
+    // і Крим із Луганщиною на карті завжди «щойно почались» (1.12). Тепер — як і райони.
+    static readonly Dictionary<string, DateTime> Oblast = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, int> MissO = new(StringComparer.OrdinalIgnoreCase);
+    // Окуповані — тривога не знімається з 2022 року (дати з alerts.in.ua).
+    static readonly Dictionary<string, DateTime> Permanent = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Luhans'k"] = new DateTime(2022, 4, 4, 19, 45, 0),
+        ["Crimea"] = new DateTime(2022, 12, 11, 0, 22, 0),
+        ["Sevastopol'"] = new DateTime(2022, 12, 11, 0, 22, 0),
+    };
     static bool _loaded;
     static DateTime _saved = DateTime.MinValue;
 
@@ -26,6 +37,8 @@ public static class AlarmSince
             {
                 Miss.Remove(r);
                 var start = Raion.TryGetValue(r, out var was) ? was : now;
+                if (snap.RaionObl?.TryGetValue(r, out var pob) == true && pob is not null && Permanent.TryGetValue(pob, out var perm) && perm < start)
+                    start = perm;
                 if (logR.TryGetValue(r, out var lm) && DateTimeOffset.FromUnixTimeMilliseconds(lm).LocalDateTime < start)
                     start = DateTimeOffset.FromUnixTimeMilliseconds(lm).LocalDateTime;
                 Raion[r] = start;
@@ -40,8 +53,22 @@ public static class AlarmSince
                 if (snap.RaionObl?.TryGetValue(r, out var obl) == true && obl is not null && (!o.TryGetValue(obl, out var ot) || Ms(t) < ot))
                     o[obl] = Ms(t);
             // Область цілком під тривогою, а районів у фіді нема — з AreaLog або «щойно».
-            foreach (var obl in (snap.ByOblastWhole ?? new()).Keys)
-                if (!o.ContainsKey(obl)) o[obl] = logO.TryGetValue(obl, out var lo) ? lo : Ms(now);
+            var whole = snap.ByOblastWhole ?? new();
+            foreach (var obl in whole.Keys)
+            {
+                MissO.Remove(obl);
+                var start = Oblast.TryGetValue(obl, out var was) ? was : now;
+                if (logO.TryGetValue(obl, out var lo) && DateTimeOffset.FromUnixTimeMilliseconds(lo).LocalDateTime < start)
+                    start = DateTimeOffset.FromUnixTimeMilliseconds(lo).LocalDateTime;
+                if (Permanent.TryGetValue(obl, out var perm) && perm < start) start = perm;
+                Oblast[obl] = start;
+                if (!o.TryGetValue(obl, out var ot) || Ms(start) < ot) o[obl] = Ms(start);
+            }
+            foreach (var obl in Oblast.Keys.Where(k => !whole.ContainsKey(k)).ToList())
+            {
+                MissO[obl] = MissO.GetValueOrDefault(obl) + 1;
+                if (MissO[obl] >= 2) { Oblast.Remove(obl); MissO.Remove(obl); }
+            }
             if (now - _saved > TimeSpan.FromMinutes(1)) Save(now);
             return JsonSerializer.Serialize(new { r = Raion.ToDictionary(kv => kv.Key, kv => Ms(kv.Value)), o });
         }
@@ -58,6 +85,9 @@ public static class AlarmSince
             if (now - at > TimeSpan.FromMinutes(30)) return; // сервер довго стояв — що триває, не знаємо
             foreach (var p in doc.RootElement.GetProperty("r").EnumerateObject())
                 Raion[p.Name] = DateTimeOffset.FromUnixTimeMilliseconds(p.Value.GetInt64()).LocalDateTime;
+            if (doc.RootElement.TryGetProperty("o", out var oo))
+                foreach (var p in oo.EnumerateObject())
+                    Oblast[p.Name] = DateTimeOffset.FromUnixTimeMilliseconds(p.Value.GetInt64()).LocalDateTime;
         }
         catch (Exception ex) { Console.Error.WriteLine("⚠ alarm_since: " + ex.Message); }
     }
@@ -67,7 +97,8 @@ public static class AlarmSince
         _saved = now;
         try
         {
-            File.WriteAllText(File_, JsonSerializer.Serialize(new { at = Ms(now), r = Raion.ToDictionary(kv => kv.Key, kv => Ms(kv.Value)) }));
+            File.WriteAllText(File_, JsonSerializer.Serialize(new { at = Ms(now), r = Raion.ToDictionary(kv => kv.Key, kv => Ms(kv.Value)),
+                                                                     o = Oblast.ToDictionary(kv => kv.Key, kv => Ms(kv.Value)) }));
         }
         catch (Exception ex) { Console.Error.WriteLine("⚠ alarm_since save: " + ex.Message); }
     }

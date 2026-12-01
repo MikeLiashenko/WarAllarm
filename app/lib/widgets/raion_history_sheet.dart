@@ -116,7 +116,7 @@ class _RaionHistoryState extends State<_RaionHistory> {
                             ? 'Зараз без тривоги · відбій ${fmtSpan(now.difference(list.first.end!))} тому'
                             : 'Зараз без тривоги')
                         : '${red ? 'Повітряна тривога' : 'Жовтий рівень'}'
-                            '${start != null ? ' · триває ${fmtSpan(now.difference(start))} (з ${_hm(start)})' : ''}',
+                            '${start != null ? ' · триває ${fmtSpan(now.difference(start))} (з ${now.difference(start).inHours < 20 ? _hm(start) : '${_two(start.day)}.${_two(start.month)}.${start.year}'})' : ''}',
                     style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
                   ),
                 ),
