@@ -248,7 +248,7 @@ class _AlarmOverlayState extends State<AlarmOverlay>
                           for (final s in const [
                             'Подалі від вікон',
                             'Правило двох стін',
-                            'Будь з дорослими',
+                            'Телефон і вода з собою',
                           ])
                             Container(
                               padding: const EdgeInsets.symmetric(

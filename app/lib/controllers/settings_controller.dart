@@ -22,7 +22,8 @@ class SettingsController extends ChangeNotifier {
     _snoozeSeconds = _store.getDouble('set_snooze_sec', fallback: 90).round();
     _keepScreenOn = _store.getBool('set_keep_screen', fallback: false);
     _compactFeed = _store.getBool('set_compact_feed', fallback: false);
-    _displayName = _store.getString('set_name', fallback: 'Guest');
+    _displayName = _store.getString('set_name', fallback: 'Гість');
+    if (_displayName == 'Guest') _displayName = 'Гість'; // старе англійське значення за замовчуванням
     // Prefer an in-app override; otherwise reuse the Reader's secrets.local.txt.
     _aiApiKey = _store.getString('ai_api_key');
     if (_aiApiKey.isEmpty) _aiApiKey = externalSecrets['ai_api_key'] ?? '';
@@ -53,7 +54,7 @@ class SettingsController extends ChangeNotifier {
   int _snoozeSeconds = 90;
   bool _keepScreenOn = false;
   bool _compactFeed = false;
-  String _displayName = 'Guest';
+  String _displayName = 'Гість';
   String _aiApiKey = '';
   String _aiModel = '';
 
@@ -136,7 +137,7 @@ class SettingsController extends ChangeNotifier {
       _setBool('set_compact_feed', v, (x) => _compactFeed = x);
 
   void setDisplayName(String value) {
-    _displayName = value.trim().isEmpty ? 'Guest' : value.trim();
+    _displayName = value.trim().isEmpty ? 'Гість' : value.trim();
     _store.setString('set_name', _displayName);
     notifyListeners();
   }

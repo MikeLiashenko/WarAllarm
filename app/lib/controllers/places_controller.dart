@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../data/oblast_lookup.dart';
 import '../models/saved_place.dart';
 import '../services/local_store.dart';
 
@@ -23,9 +24,21 @@ class PlacesController extends ChangeNotifier {
       _places = _seed();
       _persist();
     } else {
-      _places = rows.map(SavedPlace.fromJson).toList();
+      _places = rows.map(SavedPlace.fromJson).map(_localize).toList();
+      _persist();
     }
     notifyListeners();
+  }
+
+  // Перші версії зберігали стартові місця англійською («Kharkiv», «Kharkiv Oblast») — і так їх показували
+  // в застосунку й у тривозі («Шахед · 14 км від «Kharkiv»»). Тепер — українською, область — з координат.
+  static const _uaNames = {'Kharkiv': 'Харків', 'Kyiv': 'Київ', 'Kiev': 'Київ'};
+  SavedPlace _localize(SavedPlace p) {
+    final name = _uaNames[p.name] ?? p.name;
+    final region = p.region.isEmpty || RegExp(r'^[A-Za-z]').hasMatch(p.region)
+        ? (OblastLookup.uaNameAt(p.lat, p.lng) ?? '')
+        : p.region;
+    return name == p.name && region == p.region ? p : p.copyWith(name: name, region: region);
   }
 
   Future<void> add({
@@ -37,7 +50,7 @@ class PlacesController extends ChangeNotifier {
     _places.add(SavedPlace(
       id: _uuid.v4(),
       name: name,
-      region: region,
+      region: region.isNotEmpty ? region : (OblastLookup.uaNameAt(lat, lng) ?? ''),
       lat: lat,
       lng: lng,
     ));
@@ -65,15 +78,15 @@ class PlacesController extends ChangeNotifier {
   List<SavedPlace> _seed() => [
         SavedPlace(
           id: _uuid.v4(),
-          name: 'Kharkiv',
-          region: 'Kharkiv Oblast',
+          name: 'Харків',
+          region: 'Харківська обл.',
           lat: 49.9935,
           lng: 36.2304,
         ),
         SavedPlace(
           id: _uuid.v4(),
-          name: 'Kyiv',
-          region: 'Kyiv City',
+          name: 'Київ',
+          region: 'м. Київ',
           lat: 50.4501,
           lng: 30.5234,
           notify: false,

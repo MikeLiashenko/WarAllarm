@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 
 import '../firebase_config.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../widgets/glass_container.dart';
 import '../widgets/section_header.dart';
+import '../widgets/ui_kit.dart';
 import 'home_shell.dart';
 
 /// API · Дані — the app's data as plain JSON over public HTTP (no key needed).
@@ -37,11 +39,18 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
           ),
           const SizedBox(height: 16),
 
-          _InfoBanner(),
-          const SizedBox(height: 16),
+          Notice(
+            color: AppColors.primary,
+            icon: Icons.public_rounded,
+            title: 'Публічно, без ключа',
+            body: 'Звичайні GET-запити, відповідь — JSON. Дані наживо оновлює сервер WarAlarm, '
+                'офіційні тривоги — окреме джерело.',
+          ),
+          const SizedBox(height: 14),
+          _BaseUrl(url: _base, onCopy: _copy),
+          const SizedBox(height: 22),
 
-          _sectionLabel('Ендпоінти (GET · JSON)'),
-          const SizedBox(height: 10),
+          SectionLabel('Ендпоінти', count: '6'),
           _Endpoint(
             title: 'Стан і цілі',
             desc: 'Все одразу: цілі (threats[]), дім, налаштування, аналітика.',
@@ -56,16 +65,16 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
             onCopy: _copy,
           ),
           _Endpoint(
-            title: 'Ймовірність удару 🎯',
+            title: 'Ймовірність удару',
             desc: 'risk: шанс удару (0–99%) по дому й місцях — percent, verdict '
-                '(прилетить/навряд), cls, byKind{тип:%}, factors[]. Рахує Reader.',
+                '(прилетить/навряд), cls, byKind{тип:%}, factors[]. Рахує сервер.',
             url: '$_base/state/risk.json',
             onCopy: _copy,
           ),
           _Endpoint(
-            title: 'Офіційні тривоги по областях 🚨',
+            title: 'Тривоги по областях',
             desc: 'alerts: red[]/yellow[] (назви областей), redCount/yellowCount, '
-                'byOblast{область:red|yellow}, ts. Оновлює Reader щохвилини.',
+                'byOblast{область:red|yellow}, ts. Оновлюється щохвилини.',
             url: '$_base/state/alerts.json',
             onCopy: _copy,
           ),
@@ -76,13 +85,13 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
             onCopy: _copy,
           ),
           _Endpoint(
-            title: 'Офіційні тривоги по областях',
+            title: 'Офіційна карта тривог',
             desc: 'states{}: по кожній області — enabled, alert_level '
                 '(red/yellow), districts{}. Джерело офіційної карти.',
             url: _alerts,
             onCopy: _copy,
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
 
           // Code snippet
           GlassContainer(
@@ -108,20 +117,11 @@ class _ApiKeysScreenState extends State<ApiKeysScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 90),
         ],
       ),
     );
   }
-
-  Widget _sectionLabel(String t) => Text(
-        t.toUpperCase(),
-        style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.6,
-            color: AppColors.textMuted),
-      );
 
   Widget _langTabs() {
     return Container(
@@ -200,29 +200,38 @@ console.log("Дім:", risk.home?.percent, "% —", risk.home?.verdict);''';
   }
 }
 
-class _InfoBanner extends StatelessWidget {
+/// Базова адреса — один раз, з кнопкою «копіювати»; у картках ендпоінтів — лише шлях.
+class _BaseUrl extends StatelessWidget {
+  const _BaseUrl({required this.url, required this.onCopy});
+  final String url;
+  final void Function(String, [String]) onCopy;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.primaryTint),
-      ),
+    final host = Uri.tryParse(url)?.host ?? url;
+    return GlassContainer(
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
       child: Row(
         children: [
-          Icon(Icons.public_rounded, color: AppColors.primaryDark, size: 20),
-          const SizedBox(width: 10),
+          IconTile(Icons.dns_rounded, color: AppColors.primary, size: 38),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              'Публічний доступ, ключ не потрібен. Дані оновлює Reader на ПК; '
-              'офіційні тривоги — окремим джерелом.',
-              style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primaryDark),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('БАЗОВА АДРЕСА', style: AppText.eyebrow().copyWith(fontSize: 10)),
+                const SizedBox(height: 3),
+                Text(host,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: AppColors.textPrimary)),
+              ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Копіювати',
+            onPressed: () => onCopy(url, 'Адресу скопійовано'),
+            icon: Icon(Icons.copy_rounded, size: 18, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -242,12 +251,15 @@ class _Endpoint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final u = Uri.tryParse(url);
+    final external = u != null && !url.startsWith(FirebaseConfig.databaseUrl);
+    final path = u == null ? url : (external ? '${u.host}${u.path}' : u.path);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -255,50 +267,38 @@ class _Endpoint extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.safeSoft,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text('GET',
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.safe)),
-              ),
+              Tag('GET', color: AppColors.safe),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(title,
-                    style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary)),
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
               ),
               IconButton(
                 tooltip: 'Копіювати адресу',
                 onPressed: () => onCopy(url, 'Адресу скопійовано'),
-                icon: Icon(Icons.copy_rounded,
-                    size: 18, color: AppColors.textSecondary),
+                icon: Icon(Icons.copy_rounded, size: 18, color: AppColors.textSecondary),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SelectableText(
-              url,
-              style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  color: AppColors.primaryDark),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.textPrimary.withValues(alpha: AppColors.isDark ? 0.05 : 0.04),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: AppColors.primary)),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(desc,
-              style: TextStyle(
-                  fontSize: 12.5, color: AppColors.textSecondary, height: 1.35)),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(desc, style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.4)),
+          ),
         ],
       ),
     );

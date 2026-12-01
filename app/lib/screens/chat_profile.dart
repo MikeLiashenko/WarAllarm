@@ -51,7 +51,7 @@ class _ChatAgeGateState extends State<ChatAgeGate> {
       children: [
         Row(children: [
           Expanded(
-            flex: 3,
+            flex: 5,
             child: DropdownButtonFormField<int>(
               initialValue: _d,
               isExpanded: true,
@@ -62,7 +62,7 @@ class _ChatAgeGateState extends State<ChatAgeGate> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            flex: 5,
+            flex: 6,
             child: DropdownButtonFormField<int>(
               initialValue: _m,
               isExpanded: true,
@@ -73,7 +73,7 @@ class _ChatAgeGateState extends State<ChatAgeGate> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            flex: 4,
+            flex: 5,
             child: DropdownButtonFormField<int>(
               initialValue: _y,
               isExpanded: true,

@@ -6,6 +6,18 @@ import 'ukraine_raions.dart';
 /// Point-in-oblast lookup over the same polygon set the map draws
 /// ([kOblastsJson]). Used to attach the official (red/yellow) alert level of a
 /// place's oblast to its attack-probability estimate.
+/// Назви полігонів областей (англ., як у [kOblastsJson]) → українською для підписів.
+const Map<String, String> kOblastUa = {
+  'Crimea': 'АР Крим', "Sevastopol'": 'Севастополь', 'Vinnytsya': 'Вінницька обл.', 'Volyn': 'Волинська обл.',
+  "Dnipropetrovs'k": 'Дніпропетровська обл.', "Donets'k": 'Донецька обл.', 'Zhytomyr': 'Житомирська обл.',
+  'Transcarpathia': 'Закарпатська обл.', 'Zaporizhzhya': 'Запорізька обл.', "Ivano-Frankivs'k": 'Івано-Франківська обл.',
+  'Kiev': 'Київська обл.', 'Kirovohrad': 'Кіровоградська обл.', "Luhans'k": 'Луганська обл.', "L'viv": 'Львівська обл.',
+  'Mykolayiv': 'Миколаївська обл.', 'Odessa': 'Одеська обл.', 'Poltava': 'Полтавська обл.', 'Rivne': 'Рівненська обл.',
+  'Sumy': 'Сумська обл.', "Ternopil'": 'Тернопільська обл.', 'Kharkiv': 'Харківська обл.', 'Kherson': 'Херсонська обл.',
+  "Khmel'nyts'kyy": 'Хмельницька обл.', 'Cherkasy': 'Черкаська обл.', 'Chernivtsi': 'Чернівецька обл.',
+  'Chernihiv': 'Чернігівська обл.', 'Kiev City': 'м. Київ',
+};
+
 class OblastLookup {
   OblastLookup._(this._polys);
 
@@ -54,6 +66,12 @@ class OblastLookup {
       return inside;
     }
     return false;
+  }
+
+  /// Українська назва області точки («Харківська обл.», «м. Київ») — для підпису місця.
+  static String? uaNameAt(double lat, double lon) {
+    final en = instance.nameAt(lat, lon);
+    return en == null ? null : kOblastUa[en];
   }
 
   /// English polygon name of the oblast containing [lat],[lon], or null.

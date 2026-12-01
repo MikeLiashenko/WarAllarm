@@ -115,7 +115,7 @@ class _AiScreenState extends State<AiScreen> {
               color: AppColors.warn,
               icon: Icons.science_outlined,
               title: 'Аналіз нижче — на ДЕМО-даних (приклад)',
-              body: 'Реальний ІІ-аналіз зʼявиться, коли монітор підключено.',
+              body: 'Справжній аналіз зʼявиться, коли монітор підключено.',
             ),
             const SizedBox(height: 16),
           ],
@@ -129,10 +129,12 @@ class _AiScreenState extends State<AiScreen> {
           _verdictCard(worst, data),
           const SizedBox(height: 22),
 
-          // 3 — Risk per place
-          _heading('Оцінка ризику по місцях'),
-          ...risks.map(_riskCard),
-          const SizedBox(height: 22),
+          // 3 — Risk per place (лише коли є місця — без порожнього заголовка)
+          if (risks.isNotEmpty) ...[
+            SectionLabel('Ризик по місцях', count: '${risks.length}'),
+            ...risks.map(_riskCard),
+            const SizedBox(height: 22),
+          ],
 
           // 4 — Trajectory forecast
           _heading('Прогноз траєкторії'),
@@ -150,24 +152,13 @@ class _AiScreenState extends State<AiScreen> {
             stats: context.watch<AccuracyController>().stats,
             qualityPct: context.watch<AccuracyController>().qualityPct,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 90),
         ],
       ),
     );
   }
 
-  Widget _heading(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 12, left: 4),
-        child: Text(
-          text.toUpperCase(),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.6,
-            color: AppColors.textMuted,
-          ),
-        ),
-      );
+  Widget _heading(String text) => SectionLabel(text);
 
   Widget _llmCard(BuildContext context, MapDataController data,
       SettingsController settings, AiController ai) {
@@ -195,71 +186,45 @@ class _AiScreenState extends State<AiScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Асистент (Claude · Gemini)',
+                    Text('Асистент',
                         style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary)),
-                    if (configured)
-                      Text('може дивитись цілі та змінювати застосунок',
-                          style: TextStyle(
-                              fontSize: 11.5, color: AppColors.textMuted)),
+                    Text(configured ? 'Claude · Gemini — бачить цілі й може змінювати налаштування' : 'Claude · Gemini',
+                        style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                   ],
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: configured ? AppColors.safeSoft : AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  configured
-                      ? (settings.keyFromSecrets ? 'ключ з secrets' : 'ключ підключено')
-                      : 'ключ не задано',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: configured ? AppColors.safe : AppColors.primaryDark,
-                  ),
-                ),
-              ),
+              Tag(configured ? 'ПІДКЛЮЧЕНО' : 'БЕЗ КЛЮЧА',
+                  color: configured ? AppColors.safe : AppColors.textMuted,
+                  icon: configured ? Icons.check_rounded : Icons.key_off_rounded),
             ],
           ),
           if (!configured)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.primarySoft.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Додай ключ Anthropic (sk-ant-…) або Google (AIza…/AQ…) '
-                        'у Налаштуваннях, щоб увімкнути справжній ІІ.',
-                        style: TextStyle(
-                            fontSize: 13, color: AppColors.textSecondary),
-                      ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Без ключа відповідаю сам, коротко. Ключ Anthropic або Google — у Налаштуваннях.',
+                      style: TextStyle(fontSize: 12.5, height: 1.35, color: AppColors.textSecondary),
                     ),
-                    TextButton(
-                      onPressed: () => context
-                          .read<NavController>()
-                          .select(AppTab.settings),
-                      child: const Text('Налаштування'),
-                    ),
-                  ],
-                ),
+                  ),
+                  TextButton(
+                    onPressed: () => context.read<NavController>().select(AppTab.settings),
+                    child: const Text('Додати'),
+                  ),
+                ],
               ),
             ),
           if (data.aiText.isNotEmpty) ...[
             const SizedBox(height: 12),
-            _bubble('🤖 ${data.aiText}',
-                sub: data.aiAt == null ? null : clock(data.aiAt!)),
+            _bubble(data.aiText,
+                sub: 'Порада WarAlarm по країні${data.aiAt == null ? '' : ' · ${clock(data.aiAt!)}'}'),
           ],
           for (final m in msgs)
             Padding(
@@ -301,8 +266,8 @@ class _AiScreenState extends State<AiScreen> {
                   onSubmitted: (_) => _ask(context),
                   decoration: InputDecoration(
                     hintText: configured
-                        ? 'Запитати ІІ про обстановку…'
-                        : 'Запитати (локальна відповідь без ключа)…',
+                        ? 'Запитати про обстановку…'
+                        : 'Запитати про обстановку…',
                   ),
                 ),
               ),
@@ -539,49 +504,43 @@ class _AiScreenState extends State<AiScreen> {
       return _note('Ще мало даних для патернів — накопичиться з тривогами.');
     }
     final tiles = [
-      ('🕐', 'Найнебезпечніша година',
-          '${p.peakHour.toString().padLeft(2, '0')}:00', 'найбільше тривог'),
-      ('🎯', 'Найчастіша загроза',
-          kKindMeta[p.topKind]?.name ?? p.topKind, 'за весь період'),
-      ('📈', 'Тренд за тиждень', p.weekTrend, 'vs попередній тиждень'),
-      ('💥', 'Найбільше прильотів', p.topImpactZone, 'за твоїми зонами'),
+      (Icons.schedule_rounded, AppColors.warn, 'Пікова година', '${p.peakHour.toString().padLeft(2, '0')}:00', 'найбільше тривог'),
+      (Icons.gps_fixed_rounded, AppColors.threat, 'Найчастіше', kKindMeta[p.topKind]?.name ?? p.topKind, 'за весь період'),
+      (Icons.trending_up_rounded, AppColors.primary, 'Тренд тижня', p.weekTrend, 'до попереднього'),
+      (Icons.location_on_rounded, AppColors.night, 'Найбільше прильотів', p.topImpactZone, 'серед твоїх місць'),
     ];
     return LayoutBuilder(builder: (context, c) {
-      final cols = c.maxWidth > 640 ? 2 : 1;
-      return GridView.count(
-        crossAxisCount: cols,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 2.6,
+      final cols = c.maxWidth > 640 ? 4 : 2;
+      final w = (c.maxWidth - 12 * (cols - 1)) / cols;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
         children: [
           for (final t in tiles)
             Container(
-              padding: const EdgeInsets.all(16),
+              width: w,
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
               decoration: BoxDecoration(
                 color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: AppColors.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('${t.$1}  ${t.$2}',
-                      style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary)),
-                  const SizedBox(height: 6),
-                  Text(t.$3,
-                      style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary)),
+                  IconTile(t.$1, color: t.$2, size: 32),
+                  const SizedBox(height: 12),
                   Text(t.$4,
-                      style: TextStyle(
-                          fontSize: 11.5, color: AppColors.textMuted)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: AppColors.textPrimary)),
+                  const SizedBox(height: 2),
+                  Text(t.$3,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+                  Text(t.$5, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
                 ],
               ),
             ),
@@ -592,14 +551,18 @@ class _AiScreenState extends State<AiScreen> {
 
   Widget _note(String text) => Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
         decoration: BoxDecoration(
-          color: AppColors.primarySoft.withValues(alpha: 0.4),
-          borderRadius: BorderRadius.circular(14),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
         ),
-        child: Text(text,
-            style:
-                TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        child: Row(
+          children: [
+            Icon(Icons.hourglass_empty_rounded, size: 16, color: AppColors.textMuted),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13, height: 1.35, color: AppColors.textSecondary))),
+          ],
+        ),
       );
 }

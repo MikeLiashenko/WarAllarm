@@ -11,7 +11,7 @@ import '../controllers/map_data_controller.dart';
 import '../controllers/settings_controller.dart';
 import '../controllers/theme_controller.dart';
 import '../models/monitored_place.dart';
-import '../firebase_config.dart';
+import '../widgets/ui_kit.dart';
 import '../services/ai_service.dart';
 import '../services/background_alarm.dart';
 import '../theme/app_colors.dart';
@@ -111,7 +111,7 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 14),
 
           _Group(
-            title: 'ШІ · AI',
+            title: 'Асистент ШІ',
             children: [
               if (s.keyFromSecrets)
                 Padding(
@@ -129,7 +129,7 @@ class SettingsScreen extends StatelessWidget {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Ключ ІІ взято з secrets.local.txt (${AiService.providerLabel(s.aiApiKey)}). '
+                            'Ключ ШІ взято з secrets.local.txt (${AiService.providerLabel(s.aiApiKey)}). '
                             'Нижче можна перевизначити для цього пристрою.',
                             style: TextStyle(
                                 fontSize: 12.5, color: AppColors.textSecondary),
@@ -152,7 +152,7 @@ class SettingsScreen extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(16, 2, 16, 10),
                 child: Text(
                   'Ключ Anthropic (sk-ant-…) або Google (AIza…/AQ…) вмикає '
-                  'справжній ІІ у вкладці ШІ. Зберігається лише на цьому пристрої.',
+                  'повноцінного асистента у вкладці ШІ. Зберігається лише на цьому пристрої.',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
               ),
@@ -209,19 +209,21 @@ class SettingsScreen extends StatelessWidget {
           _Group(
             title: 'Про застосунок',
             children: const [
-              _InfoRow(label: 'Проєкт', value: FirebaseConfig.projectId),
-              _InfoRow(label: 'Бекенд', value: 'Realtime Database (REST + SSE)'),
-              _InfoRow(label: 'Версія', value: '1.1.0 · новий дизайн'),
-              _InfoRow(
-                  label: 'Платформи', value: 'Android · Windows Desktop'),
+              _InfoRow(label: 'Версія', value: kAppVersion),
+              _InfoRow(label: 'Дані', value: 'Монітори · офіційні тривоги'),
+              _InfoRow(label: 'Оновлення', value: 'Наживо'),
+              _InfoRow(label: 'Платформи', value: 'Android · Windows · Web'),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 90),
         ],
       ),
     );
   }
 }
+
+/// Версія застосунку для «Про застосунок» — тримати в лад із `version:` у pubspec.yaml.
+const String kAppVersion = '1.3.2';
 
 class _VolumeSlider extends StatelessWidget {
   const _VolumeSlider();
@@ -234,16 +236,7 @@ class _VolumeSlider extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(Icons.graphic_eq_rounded,
-                color: AppColors.primary, size: 20),
-          ),
+          IconTile(Icons.graphic_eq_rounded, color: AppColors.primary, size: 40),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -307,15 +300,7 @@ class _SettingSlider extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: AppColors.primary, size: 20),
-          ),
+          IconTile(icon, color: AppColors.primary, size: 40),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -725,26 +710,23 @@ class _Group extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassContainer(
-      padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-            child: Text(
-              title.toUpperCase(),
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.8,
-                color: AppColors.textMuted,
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionLabel(title),
+        GlassContainer(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) Divider(height: 1, indent: 66, endIndent: 12, color: AppColors.divider),
+                children[i],
+              ],
+            ],
           ),
-          ...children,
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -773,15 +755,7 @@ class _ToggleRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: accent, size: 20),
-          ),
+          IconTile(icon, color: accent, size: 40),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -835,16 +809,7 @@ class _NameFieldState extends State<_NameField> {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(Icons.person_rounded,
-                color: AppColors.primary, size: 20),
-          ),
+          IconTile(Icons.person_rounded, color: AppColors.primary, size: 40),
           const SizedBox(width: 14),
           Expanded(
             child: TextField(
@@ -892,7 +857,7 @@ class _AiKeyFieldState extends State<_AiKeyField> {
         obscureText: _obscure,
         onChanged: widget.onChanged,
         decoration: InputDecoration(
-          labelText: 'API-ключ ІІ',
+          labelText: 'API-ключ ШІ',
           hintText: 'sk-ant-…  /  AIza…',
           prefixIcon: const Icon(Icons.key_rounded, size: 20),
           suffixIcon: IconButton(

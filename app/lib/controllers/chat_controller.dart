@@ -23,7 +23,7 @@ enum ChatGate { needAge, tooYoung, needProfile, ready }
 /// If it rejects a request, the reason appears in `chat/res/<uid>/<id>`.
 class ChatController extends ChangeNotifier {
   ChatController(this._rtdb, this._store, {String suggestedName = ''})
-      : suggestedName = suggestedName == 'Guest' ? '' : suggestedName {
+      : suggestedName = (suggestedName == 'Guest' || suggestedName == 'Гість') ? '' : suggestedName {
     _uid = _store.getString('chat_uid');
     _key = _store.getString('chat_key');
     if (_uid.length < 16 || _key.length < 24) {
