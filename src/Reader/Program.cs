@@ -1281,6 +1281,8 @@ DateTime lastBallNews = DateTime.MinValue; // ☄ новинний канал: �
 // за кілька хвилин — теж один пост, а не п'ять (27.11 00:07–00:13: ППО Київщина, ППО Чернігівщина,
 // відбій Харківщина, ППО Сумщина, відбій Полтавщина/Черкащина — окремими постами).
 long? ballPostId = null; string? ballPostFrom = null; var ballPostObl = new List<string>();
+string? ballLaunchLine = null; // «🚀 Є пуск: …» — замість «Пуску ще немає» у пості загрози
+var ballLaunchSeen = new HashSet<string>(); DateTime ballLaunchAt = DateTime.MinValue;
 long? ballEndId = null; DateTime ballEndAt = DateTime.MinValue; var ballEndPpo = new List<string>(); var ballEndClear = new List<string>();
 DateTime? lastBallistic = null; // ☄ коли востаннє будили через балістику (хаб джерел)
 var kyivOff = new SortedSet<int>(); // 🔌 черги Києва, які ЗАРАЗ без світла (з постів єСвітло)
@@ -3377,6 +3379,34 @@ async Task OnUpdate(Update update)
 }
 
 // ── ☄ Загроза балістики по областях ─────────────────────────────────────────
+string BallText() => $"☄️ <b>Загроза балістики</b>{(ballPostFrom != null ? $" · район пуску: {H(ballPostFrom)}" : "")}\n"
+    + $"{H(string.Join(", ", ballPostObl))}\n"
+    + (ballLaunchLine is { } bl ? $"{H(bl)}\nУ укриття, до відбою не виходь." : "Пуску ще немає — будь ближче до укриття.") + $"\n\n{ChannelFoot()}";
+
+// 🚀 Балістика вже летить (мітка з хаба: «Балістична ракета курсом на Сумщину», «повз Глухів»): пост загрози
+// в основному каналі правимо на «Є пуск», міські канали своєї області / зони загрози — пост зі звуком.
+async Task BallisticLaunched(Threat t, DateTime now)
+{
+    if (now - ballLaunchAt < TimeSpan.FromMinutes(3)) return; // залп — один пост
+    ballLaunchAt = now;
+    var p = t.Pos!.Value;
+    var region = OblastGeo.Region(p.lat, p.lon);
+    var en = OblastGeo.PolyName(p.lat, p.lon);
+    var place = t.LastPlace is { Length: > 0 } lp ? lp : region;
+    Ui.Line(ConsoleColor.Red, $"🚀 Пуск балістики: {place} ({region})");
+    foreach (var cc in cityChannels)
+        if (cc.BallisticLaunchPost(place, region, en, now) is { } lpost) await cc.Post(lpost, null, silent: false);
+    if (channelPoster is null) return;
+    ballLaunchLine = $"🚀 Є пуск: балістика — {place}{(place.Contains(region) ? "" : $" ({region})")}";
+    if (ballPostId is { } bid && now - lastBallNews < TimeSpan.FromMinutes(20)) await channelPoster.Edit(bid, BallText());
+    else
+    {
+        lastBallNews = now; ballPostFrom = t.FromName; ballPostObl = new List<string> { region };
+        ballPostId = await channelPoster.Post(BallText(), null);
+        ballEndId = null; ballEndPpo.Clear(); ballEndClear.Clear();
+    }
+}
+
 // «Загроза балістики з Брянська» → тривога в областях (бот, застосунок, канали);
 // «Відбій загрози балістики» і «працює вороже ППО» її знімають (ППО — кажемо про це).
 async Task BallisticWatch(string text, string[] localCanon, string src, string time, string[]? cancelLocal = null)
@@ -3398,11 +3428,9 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
             if (cc.BallisticPost(from, fresh, now) is { } bp) await cc.Post(bp, null, silent: false);
         if (channelPoster is not null)
         {
-            string BallText() => $"☄️ <b>Загроза балістики</b>{(ballPostFrom != null ? $" · район пуску: {H(ballPostFrom)}" : "")}\n"
-                + $"{H(string.Join(", ", ballPostObl))}\nПуску ще немає — будь ближче до укриття.\n\n{ChannelFoot()}";
             if (now - lastBallNews > TimeSpan.FromMinutes(5) || ballPostId is null)
             {
-                lastBallNews = now; ballPostFrom = from; ballPostObl = BallisticAlert.Names(fresh).Split(", ").ToList();
+                lastBallNews = now; ballPostFrom = from; ballPostObl = BallisticAlert.Names(fresh).Split(", ").ToList(); ballLaunchLine = null;
                 ballPostId = await channelPoster.Post(BallText(), null);
                 ballEndId = null; ballEndPpo.Clear(); ballEndClear.Clear();
             }
@@ -3538,6 +3566,8 @@ async Task HandleHub(SourceInfo si, string text, string src, string time, int ms
             tracker.SweepWhere(t => t.Zone == "UA" && t.Kind == ThreatKind.Target && t.LastPlace == he.Place);
         if (tracker.IngestUa(he.Ev, now, (he.Place, he.Pos.lat, he.Pos.lon)) is not { } up) continue;
         drew = true;
+        if (up.Threat.Kind == ThreatKind.Ballistic && !up.Threat.Launch && up.Threat.Pos is not null && ballLaunchSeen.Add(up.Threat.Id))
+            await BallisticLaunched(up.Threat, now);
         lock (up.Threat.Srcs) foreach (var s in he.Sources) up.Threat.Srcs.Add(s);
         var tag = he.Sources.Count > 1 ? $"✓{he.Sources.Count} джерела" : $"✓{si.Label}";
         var rel = ThreatParser.Relevance(he.Ev, MyOblast, MyCity);

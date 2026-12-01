@@ -369,6 +369,26 @@ public sealed class ThreatTracker
                 _alias.Remove(placeKey);
                 return null;
             }
+            // Одна балістична ракета — різні назви за хвилину («повз Глухів», «повз Есмань», «на Сумщину»), а не три
+            // мітки (1.12 10:33: Глухів, Есмань і «Сумщина (обл.)» в центрі області). Свіжа балістика ≤40 км (для
+            // «на область» — ≤150 км) і ≤3 хв, без «ще/нова/N ракет» — це вона; «на область» без неї — мітку не рухаємо.
+            bool ballObl = approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal);
+            if (isNew && ev.Kind == ThreatKind.Ballistic && !Slang.NewTarget(ev.Raw) && ev.Count <= 1
+                && _active.Values.Where(c => c.Kind == ThreatKind.Ballistic && c.Zone == "UA" && !c.Launch && !c.Down && c.Pos is not null
+                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(3) && ThreatGeo.Km(c.Pos!.Value, pos) <= (ballObl ? 150 : 40))
+                       .OrderBy(c => ThreatGeo.Km(c.Pos!.Value, pos)).FirstOrDefault() is { } sameBall)
+            {
+                _active.Remove(key);
+                if (ballObl)
+                {
+                    _alias.Remove(placeKey);
+                    sameBall.LastUpdate = now;
+                    return new TrackUpdate(sameBall, false, TrackSound.None, Note(sameBall));
+                }
+                t = sameBall;
+                _alias[placeKey] = sameBall.Id;
+                isNew = false;
+            }
             if (isNew) { t = new Threat { Id = key, Zone = "UA", Kind = ev.Kind, FirstSeen = now }; _active[key] = t; }
             // Ракети/балістика, які місцевий монітор («4 цілі») уже намалював у своїй зоні, — та сама група.
             if (!approx && ev.Kind is ThreatKind.Missile or ThreatKind.Ballistic)

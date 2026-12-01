@@ -185,6 +185,21 @@ public sealed class CityChannel
                  $"☄️ <b>Угроза баллистики</b>{H(where)}{H(site)}\nПуска ещё нет — будь ближе к укрытию.\n\n{Foot}");
     }
 
+    /// Є пуск: балістика вже летить ([place] — де її бачать, [oblastEn] — область мітки) → пост зі звуком, якщо
+    /// летить у нашу область або в нашій зоні діє загроза балістики. Раніше канал писав лише «Пуску ще немає» —
+    /// і мовчав, коли пуск був (1.12 10:33: «Балістична ракета курсом на Сумщину з Курська»).
+    DateTime _ballLaunchAt = DateTime.MinValue;
+    public string? BallisticLaunchPost(string place, string region, string? oblastEn, DateTime now)
+    {
+        bool ours = oblastEn is not null && Info.Oblasts.Contains(oblastEn) || BallisticAlert.At(Center.lat, Center.lon, now).on;
+        if (!ours || now - _ballLaunchAt < TimeSpan.FromMinutes(5)) return null;
+        _ballLaunchAt = now;
+        var where = Ru ? RuPlace(place) : place;
+        var reg = region.Length > 0 && !place.Contains(region) ? $" ({region})" : "";
+        return T($"🚀 <b>Є пуск балістики</b>\nБалістика летить — {H(where)}{H(reg)}.\nУ укриття, до відбою не виходь.\n\n{Foot}",
+                 $"🚀 <b>Есть пуск баллистики</b>\nБаллистика летит — {H(where)}{H(reg)}.\nВ укрытие, до отбоя не выходи.\n\n{Foot}");
+    }
+
     /// «Працює вороже ППО» → пост (тихо); [cleared] — у зоні щойно зняли загрозу балістики.
     public string? EnemyPpoPost(bool cleared, DateTime now)
     {
