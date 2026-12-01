@@ -171,17 +171,20 @@ else
     Console.WriteLine("🔥 Firebase ВИКЛ. Щоб застосунок бачив живі дані — додай  firebase_db_secret=...  у secrets.local.txt або settings.local.txt\n");
 }
 
-// Собирает текстовое зведение обстановки для ИИ.
+// Зведення обстановки для ШІ — загальне, без «дому» власника сервера: порада йде в застосунок і бот усім.
 string BuildSituation()
 {
-    var active = tracker.Active.Where(t => t.DistKm is not null).OrderBy(t => t.DistKm).ToList();
+    var now = DateTime.Now;
+    var active = tracker.Active.Where(t => !t.Down && !t.Launch && t.Pos is not null).OrderByDescending(t => t.LastUpdate).ToList();
     var sb = new StringBuilder();
-    sb.AppendLine($"Дім користувача: {MyDistrict} район, місто {MyCity}.");
-    if (active.Count == 0) { sb.AppendLine("Активних повітряних загроз поблизу зараз немає."); return sb.ToString(); }
-    sb.AppendLine($"Активні цілі ({active.Count}), від найближчої:");
-    foreach (var t in active.Take(12))
-        sb.AppendLine($"- {ThreatTracker.Label(t)}: біля {t.LastPlace}, {t.DistKm:0} км від дому, "
-            + $"ETA {(t.EtaMin is { } e ? $"~{e:0} хв" : "невідомо")}, стадія «{ThreatTracker.StageLabel(t)}», напрямок {t.Dir}.");
+    if (active.Count == 0) { sb.AppendLine("Активних повітряних загроз над Україною зараз немає."); return sb.ToString(); }
+    sb.AppendLine($"Активні цілі над Україною ({active.Sum(t => Math.Max(1, t.Amount))} бортів), свіжіші спершу:");
+    foreach (var t in active.Take(15))
+    {
+        var p = t.DrawPos(now) ?? t.Pos!.Value;
+        sb.AppendLine($"- {ThreatTracker.Label(t)}{(t.Amount > 1 ? $" ×{t.Amount}" : "")}: {t.PlaceLabel} ({OblastGeo.Region(p.lat, p.lon)}), "
+            + $"стадія «{ThreatTracker.StageLabel(t)}»{(t.CourseTo is { } c ? $", курсом на {c.name}" : "")}.");
+    }
     return sb.ToString();
 }
 
@@ -806,13 +809,14 @@ if (args.Length >= 1 && args[0].Equals("launches", StringComparison.OrdinalIgnor
     return;
 }
 // «→ на Київ, біля тебе ~через 1,5 год» — куди типово йде група з цього місця пуску (оцінка).
-string LaunchRouteHint(LaunchItem i)
+// [personal] — лише для власного пушу: «біля тебе» рахується від дому власника сервера. У канал — без цього.
+string LaunchRouteHint(LaunchItem i, bool personal = false)
 {
     var branches = TypicalRoutes.Branches(i.Origin);
     if (branches.Count == 0) return "";
     var near = branches.Select(b => (b.via, c: TypicalRoutes.Closest(b.route, tracker.Home)))
                        .Where(x => x.c.passKm <= 60).OrderBy(x => x.c.alongKm).ToList();
-    if (near.Count > 0)
+    if (personal && near.Count > 0)
     {
         double hours = near[0].c.alongKm / ((i.Reactive ? 500 : 185) * 0.85);
         return $" → {near[0].via}, біля тебе ~через {(hours < 1 ? $"{hours * 60:0} хв" : $"{hours:0.#} год")} (оцінка)";
@@ -3174,11 +3178,12 @@ async Task OnUpdate(Update update)
             MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now);
             var at = lb.When is { } w ? $" о {w}" : "";
             var rows = lb.Items.Select(i => $"• {i.Origin} — {i.N}{(i.Reactive ? " (реакт.)" : "")}{LaunchRouteHint(i)}").ToList();
+            var myRows = lb.Items.Select(i => $"• {i.Origin} — {i.N}{(i.Reactive ? " (реакт.)" : "")}{LaunchRouteHint(i, personal: true)}").ToList();
             int react = lb.Items.Where(i => i.Reactive).Sum(i => i.N);
             var head = $"🚀 Пуск ~{lb.Total} шахедів{at}" + (react > 0 ? $" (з них реактивних {react})" : "");
             Ui.Line(ConsoleColor.Red, $"🚀 [{time}] {src} · {head}");
             var etaHome = AlarmEtaText(tracker.Home.lat, tracker.Home.lon);
-            await Alert(new AlarmInfo(time, src, head, string.Join("\n", rows) + "\nЛетять на Україну — стежте за картою."
+            await Alert(new AlarmInfo(time, src, head, string.Join("\n", myRows) + "\nЛетять на Україну — стежте за картою."
                                       + (etaHome is null ? "" : "\n\n" + etaHome),
                                       ThreatKind.Drone, Urgent: false, Info: true));
             if (channelPoster is not null)
