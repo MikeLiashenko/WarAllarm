@@ -349,6 +349,19 @@ if (args.Length >= 2 && args[0].Equals("place", StringComparison.OrdinalIgnoreCa
 if (args.Length >= 5 && args[0].Equals("nightjr", StringComparison.OrdinalIgnoreCase))
 {
     var nd = NightSummary.FromJournal(args.Skip(4), DateTime.Parse(args[2]), DateTime.Parse(args[3]));
+    // Як наживо (FindOfficial): звіт ПС ЗСУ з журналу — останній за вікно (+6 год).
+    OfficialReport? offRep = null;
+    foreach (var f in args.Skip(4).OrderBy(x => x))
+    {
+        var jd = DateTime.TryParse(Path.GetFileNameWithoutExtension(f), out var jdd) ? jdd : DateTime.Today;
+        foreach (var line in File.ReadLines(f).Where(l => l.Contains("\"ch\":\"kpszsu\"")))
+        {
+            using var jdoc = System.Text.Json.JsonDocument.Parse(line);
+            var jat = jd + TimeSpan.Parse(jdoc.RootElement.GetProperty("t").GetString()!);
+            if (jat >= nd.From && jat <= nd.To.AddHours(6) && OfficialReports.Parse(jdoc.RootElement.GetProperty("text").GetString() ?? "") is { } rep) offRep = rep;
+        }
+    }
+    if (offRep is not null) nd = NightSummary.WithOfficial(nd, offRep);
     File.WriteAllBytes(args[1], MapImage.RenderNight(nd));
     Console.WriteLine(NightSummary.Caption(nd, html: false));
     Console.WriteLine($"точок {nd.Points.Count}, ракетних {nd.Points.Count(p => p.Kind == ThreatKind.Missile)}");
