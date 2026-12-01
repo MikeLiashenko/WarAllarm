@@ -38,13 +38,41 @@ class MapDataController extends ChangeNotifier {
   final LocalStore _store;
   StreamSubscription<dynamic>? _sub;
 
-  static const homeKharkiv = (lat: 49.9935, lon: 36.2304);
+  // «Дім» — місце САМЕ цього користувача: перше місце з 🔔 (або перше / «Я зараз»). Раніше бралось
+  // з сервера — дім власника сервера («Голосіївський», «Теремки»), і всім у застосунку показувались
+  // його відстані, підліт і прогноз (1.12: «твоє не твоє»). Без місць — центр Києва.
+  static const _fallbackHome = (lat: 50.4501, lon: 30.5234);
+  MonitoredPlace? get _homePlace {
+    final all = places;
+    if (all.isEmpty) return null;
+    return all.firstWhere((p) => p.notify, orElse: () => all.first);
+  }
 
-  ({double lat, double lon}) _home = homeKharkiv;
-  ({double lat, double lon}) get home => _home;
+  ({double lat, double lon}) get home {
+    final p = _homePlace;
+    return p == null ? _fallbackHome : (lat: p.lat, lon: p.lon);
+  }
 
-  String _homeName = 'Харків · Салтівка';
-  String get homeName => _homeName;
+  String get homeName => _homePlace?.name ?? 'Київ';
+
+  /// Відстань і підліт від [home]: підліт — лише коли ціль летить приблизно сюди (±35°).
+  MapTarget _forHome(MapTarget t) {
+    final h = home;
+    const r = 6371.0, rad = math.pi / 180;
+    final dLa = (t.lat - h.lat) * rad, dLo = (t.lon - h.lon) * rad;
+    final a = math.pow(math.sin(dLa / 2), 2) + math.cos(h.lat * rad) * math.cos(t.lat * rad) * math.pow(math.sin(dLo / 2), 2);
+    final km = 2 * r * math.asin(math.sqrt(a));
+    double? eta;
+    final hd = t.heading, kmh = t.kmh;
+    if (hd != null && kmh > 0 && !t.down && !t.launch) {
+      final y = math.sin((h.lon - t.lon) * rad) * math.cos(h.lat * rad);
+      final x = math.cos(t.lat * rad) * math.sin(h.lat * rad) - math.sin(t.lat * rad) * math.cos(h.lat * rad) * math.cos((h.lon - t.lon) * rad);
+      final brg = (math.atan2(y, x) / rad + 360) % 360;
+      final diff = ((brg - hd + 540) % 360) - 180;
+      if (diff.abs() <= 35) eta = km / kmh * 60;
+    }
+    return t.withDistEta(km, eta);
+  }
 
   List<MapTarget> _targets = const [];
   List<MapTarget> get targets => _targets;
@@ -442,18 +470,10 @@ class MapDataController extends ChangeNotifier {
     _live = true;
     _stateTs = (data['ts'] as num?)?.toInt() ?? _stateTs;
     _wasStale = stale;
-    _homeName = (data['homeName'] ?? _homeName).toString();
     final since = data['alertsSince'];
     if (since is Map) {
       _raionSince = _msMap(since['r']);
       _oblastSince = _msMap(since['o']);
-    }
-    final home = data['home'];
-    if (home is Map && home['lat'] != null && home['lon'] != null) {
-      _home = (
-        lat: (home['lat'] as num).toDouble(),
-        lon: (home['lon'] as num).toDouble(),
-      );
     }
     // A live snapshot is authoritative — replace demo entirely, even when the
     // live state is an empty "all clear".
@@ -468,7 +488,7 @@ class MapDataController extends ChangeNotifier {
         if (v is Map) t.add(MapTarget.fromMap(v));
       });
     }
-    _targets = t;
+    _targets = [for (final x in t) _forHome(x)];
     _launches = _parseLaunches(data['launches']);
     _aviation = _parseAviation(data['aviation']);
 

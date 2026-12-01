@@ -121,6 +121,18 @@ class MapTarget {
     this.areaKm = 0,
   });
 
+  /// Відстань і підліт до місця ЦЬОГО користувача (сервер шле їх до дому власника сервера).
+  MapTarget withDistEta(double? dist, double? eta) => MapTarget(
+        id: id, label: label, cat: cat, lat: lat, lon: lon, zone: zone, stage: stage,
+        heading: heading, amount: amount, place: place, dir: dir,
+        stageLabel: stageLabel, icon: icon, distKm: dist, etaMin: eta,
+        seenMs: seenMs, trail: trail, pdist: pdist, approx: approx,
+        sources: sources, srcs: srcs, kmh: kmh,
+        from: from, to: to, fromName: fromName, fromGuess: fromGuess,
+        t0: t0, launch: launch,
+        headingKnown: headingKnown, altM: altM, altNote: altNote, down: down, toPlace: toPlace, orbit: orbit, route: route, forecast: forecast, fullRoute: fullRoute, areaKm: areaKm,
+      );
+
   MapTarget withPdist(double? d) => MapTarget(
         id: id, label: label, cat: cat, lat: lat, lon: lon, zone: zone, stage: stage,
         heading: heading, amount: amount, place: place, dir: dir,

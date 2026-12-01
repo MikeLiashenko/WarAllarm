@@ -87,8 +87,8 @@ object MapRender {
     )
 
     // Як у застосунку (ukraine_map.dart): чисті майже непрозорі тони, без домішок білого/чорного.
-    private val redShades = intArrayOf(Color.rgb(0xE8, 0x53, 0x5A), Color.rgb(0xCC, 0x3D, 0x4B), Color.rgb(0xAE, 0x33, 0x43), Color.rgb(0x8E, 0x2A, 0x3C))
-    private val yellowShades = intArrayOf(Color.rgb(0xF4, 0xCF, 0x5A), Color.rgb(0xED, 0xC0, 0x4A), Color.rgb(0xE3, 0xB2, 0x3F), Color.rgb(0xD6, 0xA4, 0x36))
+    private val redShades = intArrayOf(Color.rgb(0xC8, 0x39, 0x2F), Color.rgb(0xA8, 0x32, 0x2A), Color.rgb(0x92, 0x2E, 0x26), Color.rgb(0x7D, 0x2A, 0x22))
+    private val yellowShades = intArrayOf(Color.rgb(0xDD, 0xB2, 0x1E), Color.rgb(0xCC, 0xA1, 0x16), Color.rgb(0xBC, 0x93, 0x14), Color.rgb(0xA9, 0x84, 0x12))
 
     /** Fill for a level and how long it has lasted: bright — just began, deep — for hours. */
     private fun fill(level: String, sinceMs: Long?, now: Long): Int {
@@ -96,7 +96,7 @@ object MapRender {
         val m = if (sinceMs == null) 60.0 else (now - sinceMs) / 60000.0
         val b = when { m < 30 -> 0; m < 120 -> 1; m < 360 -> 2; else -> 3 }
         val c = (if (red) redShades else yellowShades)[b]
-        val a = if (red) 0.86f else 0.8f
+        val a = 0.95f
         return Color.argb((a * 255).toInt(), Color.red(c), Color.green(c), Color.blue(c))
     }
 

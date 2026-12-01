@@ -21,12 +21,13 @@ const double _lon0 = 22.14, _lonSpan = 18.09, _lat1 = 52.38, _latSpan = 7.99;
 
 // Official-alert fills. Майже непрозорі чисті тони: напівпрозорий жовтий над темно-синьою сушею давав
 // гірчично-оливковий, червоний з домішкою білого — рожевий, з чорним — бурий (1.12, скрін з планшета).
-const Color _alarmRed = Color(0xFFCC3D4B);
-const Color _alarmYellow = Color(0xFFEDC04A);
+const Color _alarmRed = Color(0xFFA8322A);
+const Color _alarmYellow = Color(0xFFCCA116);
 
 /// ⏱ Тривалість: від яскравого (щойно почалась) до глибокого (триває годинами) — у межах одного тону.
-const List<Color> kAlarmRedShades = [Color(0xFFE8535A), Color(0xFFCC3D4B), Color(0xFFAE3343), Color(0xFF8E2A3C)];
-const List<Color> kAlarmYellowShades = [Color(0xFFF4CF5A), Color(0xFFEDC04A), Color(0xFFE3B23F), Color(0xFFD6A436)];
+// Тони як на офіційній карті (map.ukrainealarm.com): цегляний червоний #7D2A22, золотий #CCA116 (1.12 19:00).
+const List<Color> kAlarmRedShades = [Color(0xFFC8392F), Color(0xFFA8322A), Color(0xFF922E26), Color(0xFF7D2A22)];
+const List<Color> kAlarmYellowShades = [Color(0xFFDDB21E), Color(0xFFCCA116), Color(0xFFBC9314), Color(0xFFA98412)];
 
 /// Level part of a shaded level ('red#2' → 'red').
 String _lvOf(String l) => l.split('#').first;
@@ -38,7 +39,8 @@ Color _alarmFill(String l, {bool satellite = false}) {
   final i = l.indexOf('#');
   final b = (i < 0 ? 1 : int.tryParse(l.substring(i + 1)) ?? 1).clamp(0, 3);
   final c = (red ? kAlarmRedShades : kAlarmYellowShades)[b];
-  final a = red ? 0.86 : 0.8;
+  // Майже непрозоро: будь-яка прозорість підмішує синю сушу — жовтий стає бежево-гірчичним, червоний рожевим.
+  const a = 0.95;
   return c.withValues(alpha: satellite ? a * 0.6 : a);
 }
 

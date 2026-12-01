@@ -457,7 +457,7 @@ class _AiScreenState extends State<AiScreen> {
       MapTarget? bestT;
       ClosestApproach? bestCa;
       for (final t in data.targets) {
-        if (t.heading == null) continue;
+        if (t.heading == null || kmTo(t, pl) > 250) continue;
         final ca = closest(t, pl);
         if (bestCa == null || ca.minKm < bestCa.minKm) {
           bestCa = ca;
@@ -466,6 +466,9 @@ class _AiScreenState extends State<AiScreen> {
       }
       if (bestT == null || bestCa == null) continue;
       final d = kmTo(bestT, pl);
+      // ФПВ за 454 км, що «пройде за 109 км від Теремків», — не прогноз, а шум (1.12): лише ближчі 250 км,
+      // що справді пройдуть поруч (≤ 60 км).
+      if (d > 250 || bestCa.minKm > 60) continue;
       final verdict = bestCa.approaching
           ? 'при збереженні курсу пройде за ~${bestCa.minKm.round()} км від «${pl.name}»${bestCa.minKm <= 12 ? ' — БЛИЗЬКО ⚠' : ''}'
           : 'віддаляється від «${pl.name}»';
@@ -494,7 +497,7 @@ class _AiScreenState extends State<AiScreen> {
       ));
     }
     if (cards.isEmpty) {
-      return _note('Немає активних цілей з відомим курсом.');
+      return _note('Поруч із твоїми місцями ніщо не летить у їхній бік.');
     }
     return Column(children: cards);
   }
@@ -507,7 +510,7 @@ class _AiScreenState extends State<AiScreen> {
       (Icons.schedule_rounded, AppColors.warn, 'Пікова година', '${p.peakHour.toString().padLeft(2, '0')}:00', 'найбільше тривог'),
       (Icons.gps_fixed_rounded, AppColors.threat, 'Найчастіше', kKindMeta[p.topKind]?.name ?? p.topKind, 'за весь період'),
       (Icons.trending_up_rounded, AppColors.primary, 'Тренд тижня', p.weekTrend, 'до попереднього'),
-      (Icons.location_on_rounded, AppColors.night, 'Найбільше прильотів', p.topImpactZone, 'серед твоїх місць'),
+      (Icons.location_on_rounded, AppColors.night, 'Найбільше прильотів', p.topImpactZone, 'за журналом тривог'),
     ];
     return LayoutBuilder(builder: (context, c) {
       final cols = c.maxWidth > 640 ? 4 : 2;

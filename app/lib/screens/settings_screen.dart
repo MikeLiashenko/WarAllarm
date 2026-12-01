@@ -223,7 +223,7 @@ class SettingsScreen extends StatelessWidget {
 }
 
 /// Версія застосунку для «Про застосунок» — тримати в лад із `version:` у pubspec.yaml.
-const String kAppVersion = '1.3.4';
+const String kAppVersion = '1.3.5';
 
 class _VolumeSlider extends StatelessWidget {
   const _VolumeSlider();
