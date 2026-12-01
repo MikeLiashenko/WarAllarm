@@ -19,31 +19,27 @@ import '../utils/svg_path.dart';
 // Geographic bounds of the equirectangular projection — MUST match _Fit.project.
 const double _lon0 = 22.14, _lonSpan = 18.09, _lat1 = 52.38, _latSpan = 7.99;
 
-// Official-alert fills: a deep burgundy and a muted gold read well over imagery.
-const Color _alarmRed = Color(0xFFC0303F);
-// Warm amber: over the dark-blue land a pale yellow at low opacity turned muddy olive.
-const Color _alarmYellow = Color(0xFFF2B705);
+// Official-alert fills. Майже непрозорі чисті тони: напівпрозорий жовтий над темно-синьою сушею давав
+// гірчично-оливковий, червоний з домішкою білого — рожевий, з чорним — бурий (1.12, скрін з планшета).
+const Color _alarmRed = Color(0xFFCC3D4B);
+const Color _alarmYellow = Color(0xFFEDC04A);
+
+/// ⏱ Тривалість: від яскравого (щойно почалась) до глибокого (триває годинами) — у межах одного тону.
+const List<Color> kAlarmRedShades = [Color(0xFFE8535A), Color(0xFFCC3D4B), Color(0xFFAE3343), Color(0xFF8E2A3C)];
+const List<Color> kAlarmYellowShades = [Color(0xFFF4CF5A), Color(0xFFEDC04A), Color(0xFFE3B23F), Color(0xFFD6A436)];
 
 /// Level part of a shaded level ('red#2' → 'red').
 String _lvOf(String l) => l.split('#').first;
 
-/// ⏱ Alarm fill by how long it has lasted (level suffix '#0'…'#3'): light — it just began,
-/// dark — it has been going on for hours. No suffix — the usual shade.
-Color _alarmFill(String l) {
+/// Alarm fill by how long it has lasted (level suffix '#0'…'#3'). No suffix — the usual shade.
+/// Над супутником — прозоріше, щоб було видно знімок.
+Color _alarmFill(String l, {bool satellite = false}) {
   final red = _lvOf(l) == 'red';
-  final base = red ? _alarmRed : _alarmYellow;
   final i = l.indexOf('#');
-  final b = i < 0 ? 1 : int.tryParse(l.substring(i + 1)) ?? 1;
-  switch (b) {
-    case 0:
-      return Color.lerp(base, Colors.white, 0.45)!.withValues(alpha: red ? 0.42 : 0.5);
-    case 2:
-      return Color.lerp(base, Colors.black, 0.22)!.withValues(alpha: red ? 0.6 : 0.68);
-    case 3:
-      return Color.lerp(base, Colors.black, 0.42)!.withValues(alpha: red ? 0.72 : 0.78);
-    default:
-      return base.withValues(alpha: red ? 0.5 : 0.6);
-  }
+  final b = (i < 0 ? 1 : int.tryParse(l.substring(i + 1)) ?? 1).clamp(0, 3);
+  final c = (red ? kAlarmRedShades : kAlarmYellowShades)[b];
+  final a = red ? 0.86 : 0.8;
+  return c.withValues(alpha: satellite ? a * 0.6 : a);
 }
 
 /// Duration bucket: <30 min · 30 min–2 h · 2–6 h · >6 h.
@@ -280,7 +276,7 @@ class _BasePainter extends CustomPainter {
     for (final (name, path) in geo.oblastPaths) {
       final lvl = oblastWhole[name];
       if (lvl == null) continue;
-      canvas.drawPath(path, Paint()..color = _alarmFill(lvl));
+      canvas.drawPath(path, Paint()..color = _alarmFill(lvl, satellite: satellite));
     }
     // --- Raion split: fill alarmed raions individually + faint raion borders,
     //     so partially-alarmed oblasts show WHICH raions (official-style). ---
@@ -291,7 +287,7 @@ class _BasePainter extends CustomPainter {
         final (name, path) = geo.raionPaths[i];
         final lvl = raiLvl[_MapPainter._napo(name)];
         if (lvl == null) continue;
-        final paint = Paint()..color = _alarmFill(lvl);
+        final paint = Paint()..color = _alarmFill(lvl, satellite: satellite);
         final ob = geo.raionOblast[i];
         if (ob >= 0) {
           final whole = oblastWhole[geo.oblastPaths[ob].$1];

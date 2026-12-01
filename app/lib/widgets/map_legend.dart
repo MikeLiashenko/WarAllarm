@@ -74,15 +74,15 @@ class MapLegend extends StatelessWidget {
             for (final k in _kinds)
               row(ThreatGlyph(k.$1, size: 18, color: kThreatColors[k.$1]), k.$2),
             section('Тривоги'),
-            row(fill(const Color(0xFFC0303F)), 'Повітряна тривога'),
-            row(fill(const Color(0xFFD9B21F)), 'Часткова тривога / загроза'),
-            // ⏱ Тривалість: світліше — щойно почалась, темніше — триває годинами.
+            row(fill(const Color(0xFFCC3D4B)), 'Повітряна тривога'),
+            row(fill(const Color(0xFFEDC04A)), 'Часткова тривога / загроза'),
+            // ⏱ Тривалість: яскравіше — щойно почалась, глибший червоний — триває годинами.
             row(
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  for (final c in const [Color(0xFFE39AA2), Color(0xFFC0303F), Color(0xFF962532), Color(0xFF6F1B25)])
+                  for (final c in const [Color(0xFFE8535A), Color(0xFFCC3D4B), Color(0xFFAE3343), Color(0xFF8E2A3C)])
                     Container(width: 6, height: 12, color: c),
                 ]),
-                'Світліше — щойно, темніше — давно (< 30 хв · до 2 год · до 6 год · довше)'),
+                'Яскравіше — щойно, глибше — давно (< 30 хв · до 2 год · до 6 год · довше)'),
             row(
                 Container(
                   width: 18,
