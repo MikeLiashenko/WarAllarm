@@ -388,6 +388,11 @@ class _NowScreenState extends State<NowScreen> {
           color: AppColors.night,
           emoji: '🌙',
           title: 'Підсумок ночі · ${data.nightPeriod}',
+          // Повні підсумки — за ніч чи будь-який період — у розділі «Підсумки».
+          trailing: TextButton(
+            onPressed: () => context.read<NavController>().select(AppTab.summary),
+            child: const Text('Детально →'),
+          ),
           lines: [
             if (data.nightLaunched > 0)
               'Запущено ~${data.nightLaunched} (хвиль: ${data.nightWaves})',

@@ -24,6 +24,7 @@ import 'map_screen.dart';
 import 'my_places_screen.dart';
 import 'now_screen.dart';
 import 'settings_screen.dart';
+import 'summary_screen.dart';
 
 /// Root layout: the active screen full-bleed with the navigation floating over
 /// it (glass capsule at the bottom on phones, glass rail on the left on desktop).
@@ -114,6 +115,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       NowScreen(),
       MapScreen(),
       AnalyticsScreen(),
+      SummaryScreen(),
       MyPlacesScreen(),
       ChatScreen(),
       AiScreen(),

@@ -68,12 +68,13 @@ String fmtAge(Duration d) {
 class FloatingNavBar extends StatelessWidget {
   const FloatingNavBar({super.key});
 
+  // Налаштування — у меню (☰): у капсулі — «Підсумки».
   static const _items = [
     AppTab.now,
     AppTab.map,
     AppTab.analytics,
+    AppTab.summary,
     AppTab.myPlaces,
-    AppTab.settings,
   ];
 
   @override
@@ -200,6 +201,7 @@ class FloatingRail extends StatelessWidget {
     AppTab.now,
     AppTab.map,
     AppTab.analytics,
+    AppTab.summary,
     AppTab.myPlaces,
     AppTab.chat,
     AppTab.ai,

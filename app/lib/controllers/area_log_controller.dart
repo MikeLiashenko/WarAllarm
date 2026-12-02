@@ -89,6 +89,43 @@ class AreaLogController extends ChangeNotifier {
     return _nodes[obl];
   }
 
+  Map<String, Map<dynamic, dynamic>>? _all;
+  DateTime? _allAt;
+  Future<Map<String, Map<dynamic, dynamic>>?>? _allLoading;
+
+  /// 📊 Історія всіх областей (≈2 МБ, раз на 10 хв) — для «Підсумків» за довільний період.
+  /// [force] — оновити зараз. null — не вдалося завантажити.
+  Future<Map<String, Map<dynamic, dynamic>>?> allOblasts({bool force = false}) {
+    final at = _allAt;
+    if (!force && _all != null && at != null && DateTime.now().difference(at) < _ttl) return Future.value(_all);
+    return _allLoading ??= () async {
+      try {
+        final v = await _rtdb.getOnce('areaLog');
+        final out = <String, Map<dynamic, dynamic>>{};
+        if (v is Map) {
+          for (final e in v.entries) {
+            if (e.value is Map) out[e.key.toString()] = Map<dynamic, dynamic>.of(e.value as Map);
+          }
+        }
+        final now = DateTime.now();
+        _all = out;
+        _allAt = now;
+        // Заразом — свіжі вузли областей для «моїх місць» і історії районів.
+        for (final e in out.entries) {
+          _nodes[e.key] = e.value;
+          _fetched[e.key] = now;
+        }
+        _version++;
+        notifyListeners();
+        return out;
+      } catch (_) {
+        return _all;
+      } finally {
+        _allLoading = null;
+      }
+    }();
+  }
+
   /// Чи є історія хоч для одного з місць.
   bool hasDataFor(List<MonitoredPlace> places) => places.any((p) {
         final obl = OblastLookup.instance.nameAt(p.lat, p.lon);

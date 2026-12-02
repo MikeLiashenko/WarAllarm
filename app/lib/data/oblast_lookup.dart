@@ -50,6 +50,9 @@ class OblastLookup {
     return OblastLookup._(polys);
   }
 
+  /// Усі полігони: (англ. назва, кільця [точка][lon,lat]) — для власних мап (Підсумки).
+  Iterable<(String, List<List<List<double>>>)> get shapes => _polys.map((p) => (p.name, p.rings));
+
   /// Is [lat],[lon] inside the oblast polygon called [name]? (One polygon only —
   /// cheap enough to call along a whole route.)
   bool contains(String name, double lat, double lon) {
