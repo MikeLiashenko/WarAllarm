@@ -938,7 +938,10 @@ public sealed class SourceHub
             // @deraketaua) — підпис до картинки, а не ціль.
             if (RocketWord.IsMatch(clean) && !DroneWord.IsMatch(clean) && clean.Length < 420
                 && (BallisticAlert.Forecast.IsMatch(clean) || Regex.IsMatch(clean, @"^\W*(?:карта|мапа)\s+(?:по\s+|руху\s+|ракет)", RegexOptions.IgnoreCase))
-                && !Regex.IsMatch(clean, @"(?<!\p{L})(?:курс|напрям|летить|пуск(?!ов)|пуски|→|\+\s*\d)", RegexOptions.IgnoreCase))
+                // «Напрям» — лише як курс («у напрямку Києва»): «попередження для південного напрямку» (1.12 21:52,
+                // @eRadarrua: «Окрім загрози завдання ракетних ударів по Києву… протягом ночі») — прогноз, а ставало
+                // ракетою на Київ від межі Чернігівщини, що летіла через зону відбою.
+                && !Regex.IsMatch(clean, @"(?<!\p{L})(?:курс|(?:у|в)\s+напрям|летить|пуск(?!ов)|пуски|→|\+\s*\d)", RegexOptions.IgnoreCase))
             { st.Noise++; return new(HubVerdict.Noise, [], "прогноз/карта ракет (не ціль)"); }
 
             // Погода й загальні новини без жодного слова про засоби («27 листопада на Харківщині температура…
