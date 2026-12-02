@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../data/oblast_lookup.dart';
 import '../models/monitored_place.dart';
 import 'motion.dart' show kmBetween;
@@ -52,6 +54,32 @@ class PlaceStat {
   const PlaceStat(this.place, this.alarms, this.minutes, this.red, this.longestStart, this.longest);
 }
 
+/// Хвиля масованої тривоги: ≥ [PeriodSummary.waveMin] областей одночасно.
+class AlarmWave {
+  final DateTime start, end;
+  final int peak;
+  final DateTime peakAt;
+  const AlarmWave(this.start, this.end, this.peak, this.peakAt);
+  int get minutes => end.difference(start).inMinutes;
+}
+
+/// Окрема тривога району (злиті відрізки), обрізана періодом.
+class RaionAlarm {
+  final String raion, oblast;
+  final DateTime start;
+  final int minutes; // у межах періоду
+  final bool ongoing, red;
+  final int also; // ще стільки районів області мали ту саму тривогу
+  const RaionAlarm(this.raion, this.oblast, this.start, this.minutes, this.ongoing, this.red, [this.also = 0]);
+}
+
+/// Скільки разів за період у районі вмикалась тривога.
+class RaionCount {
+  final String raion, oblast;
+  final int alarms, minutes;
+  const RaionCount(this.raion, this.oblast, this.alarms, this.minutes);
+}
+
 class _S {
   int s, e; // хвилини епохи
   final int lvl;
@@ -87,6 +115,14 @@ class PeriodSummary {
   DateTime? peakAt;
   int raionAlarms = 0;
   int ballisticAlarms = 0; // громад зі сповіщенням про балістику
+  final List<AlarmWave> waves = []; // масовані тривоги (≥ waveMin областей)
+  final List<RaionAlarm> longest = []; // найдовші тривоги районів
+  final List<RaionCount> frequent = []; // райони, де тривога вмикалась найчастіше
+  final Map<String, List<int>> notesByStep = {}; // тип → кількість сповіщень у кожному кроці
+  int stepMinutes = 60;
+  int alarmMinutesTotal = 0; // сума тривалостей тривог областей (обл.·хв)
+
+  static const waveMin = 15;
 
   int get periodMinutes => to.difference(from).inMinutes;
   int count(String kind) => notes.where((n) => n.kind == kind).length;
@@ -127,6 +163,7 @@ class PeriodSummary {
       for (final p in places) p: (OblastLookup.raions.nameAt(p.lat, p.lon) ?? '').toLowerCase()
     };
     final seen = <String>{};
+    final allRaion = <RaionAlarm>[];
 
     for (final ob in all.entries) {
       final obl = ob.key;
@@ -171,11 +208,21 @@ class PeriodSummary {
       final u = clip(spans);
       final red = clip(spans.where((x) => x.lvl >= 2));
       var started = 0;
-      for (final l in units.values) {
+      for (final ue in units.entries) {
         // Злиті відрізки одиниці (район): скільки окремих тривог почалось у періоді.
-        for (final x in _union(l.map((x) => (x.s, x.e)))) {
-          if (x.$1 >= f && x.$1 < t) started++;
+        var n = 0, mins = 0;
+        for (final x in _union(ue.value.map((x) => (x.s, x.e)))) {
+          if (x.$1 >= f && x.$1 < t) n++;
+          final cs = x.$1 < f ? f : x.$1, ce = x.$2 > t ? t : x.$2;
+          if (ce <= cs) continue;
+          mins += ce - cs;
+          if (!_permanent.contains(obl)) {
+            final red = ue.value.any((y) => y.lvl >= 2 && y.s < x.$2 && y.e > x.$1);
+            allRaion.add(RaionAlarm(ue.key, obl, _at(x.$1), ce - cs, x.$2 >= nowM && x.$2 >= t, red));
+          }
         }
+        started += n;
+        if (n > 0 && !_permanent.contains(obl)) r.frequent.add(RaionCount(ue.key, obl, n, mins));
       }
       r.raionAlarms += started;
       if (u.isEmpty && started == 0) continue;
@@ -184,6 +231,19 @@ class PeriodSummary {
       r.oblasts.add(OblastStat(obl, _len(u), _len(red), started));
     }
     r.oblasts.sort((a, b) => b.minutes.compareTo(a.minutes));
+    r.alarmMinutesTotal = r.oblasts.where((o) => o.oblast != 'Kiev City').fold(0, (a, o) => a + o.minutes);
+    allRaion.sort((a, b) => b.minutes.compareTo(a.minutes));
+    // Тривога на всю область ділиться на райони з однаковим часом — показуємо одним рядком.
+    final grouped = <String, RaionAlarm>{};
+    for (final a in allRaion) {
+      final k = '${a.oblast}|${a.start.millisecondsSinceEpoch}|${a.minutes}';
+      final g = grouped[k];
+      grouped[k] = g == null ? a : RaionAlarm(g.raion, g.oblast, g.start, g.minutes, g.ongoing, g.red || a.red, g.also + 1);
+      if (grouped.length >= 6 && g == null) break;
+    }
+    r.longest.addAll(grouped.values.take(6));
+    r.frequent.sort((a, b) => a.alarms != b.alarms ? b.alarms.compareTo(a.alarms) : b.minutes.compareTo(a.minutes));
+    r.frequent.removeRange(math.min(6, r.frequent.length), r.frequent.length);
     r.notes.sort((a, b) => a.at.compareTo(b.at));
     r.ballisticAlarms = r.notes.where((n) => n.kind == 'Ballistic').length;
 
@@ -199,12 +259,40 @@ class PeriodSummary {
     }
     ev.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
     var cur = 0;
+    // Хвилі: відрізки, коли одночасно ≥ waveMin областей; розриви < 30 хв зливаємо.
+    int? wS, wPeakAt;
+    var wPeak = 0;
+    final raw = <(int, int, int, int)>[];
     for (final x in ev) {
       cur += x.$2;
       if (cur > r.peakOblasts) {
         r.peakOblasts = cur;
         r.peakAt = _at(x.$1);
       }
+      if (cur >= waveMin) {
+        wS ??= x.$1;
+        if (cur > wPeak) {
+          wPeak = cur;
+          wPeakAt = x.$1;
+        }
+      } else if (wS != null) {
+        raw.add((wS, x.$1, wPeak, wPeakAt!));
+        wS = null;
+        wPeak = 0;
+      }
+    }
+    if (wS != null) raw.add((wS, t, wPeak, wPeakAt!));
+    final merged = <(int, int, int, int)>[];
+    for (final w in raw) {
+      if (merged.isNotEmpty && w.$1 - merged.last.$2 < 30) {
+        final m = merged.last;
+        merged[merged.length - 1] = (m.$1, w.$2, math.max(m.$3, w.$3), w.$3 > m.$3 ? w.$4 : m.$4);
+      } else {
+        merged.add(w);
+      }
+    }
+    for (final w in merged) {
+      if (w.$2 - w.$1 >= 10) r.waves.add(AlarmWave(_at(w.$1), _at(w.$2), w.$3, _at(w.$4)));
     }
 
     // По годинах (крок — година; для тижня й довше — 6 год, щоб графік читався).
@@ -222,6 +310,12 @@ class PeriodSummary {
       }
       r.oblastsByHour.add(any);
       r.redByHour.add(red);
+    }
+    r.stepMinutes = step;
+    final steps = r.oblastsByHour.length;
+    for (final n in r.notes) {
+      final i = ((_min(n.at) - f) ~/ step).clamp(0, math.max(0, steps - 1)).toInt();
+      (r.notesByStep[n.kind] ??= List.filled(steps, 0))[i]++;
     }
 
     for (final p in places) {

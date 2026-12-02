@@ -1140,6 +1140,10 @@ client.FloodRetryThreshold = 900;
 var me = await client.LoginUserIfNeeded();
 Console.WriteLine($"✅ Вошли как: {me.first_name} {me.last_name} (@{me.username})\n");
 
+// 🌙 Збирати підсумок ночі — по одному (спільні BallLog / канали звітів; Telegram лімітує історію).
+var nightGate = new SemaphoreSlim(1, 1);
+NightMaps? nightMaps = null; // карти ночі на замовлення застосунку (nightMaps/req → nightMaps/img)
+
 // 💬 Чат застосунку: сервер — єдиний, хто публікує (перевірка 13+, ключ пристрою, ліміти, модерація).
 if (!string.IsNullOrWhiteSpace(fbSecret) && !(args.Length >= 1 && args[0].Equals("nightbatch", StringComparison.OrdinalIgnoreCase)))
 {
@@ -1149,6 +1153,13 @@ if (!string.IsNullOrWhiteSpace(fbSecret) && !(args.Length >= 1 && args[0].Equals
     var chatKids = (SecretOpt("chat_kids") ?? cfg.GetValueOrDefault("chat_kids") ?? "")
         .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
     new ChatRelay(fbUrl, fbSecret, chatAdmins, chatKids).Start();
+    // «Підсумки» в застосунку: та сама карта ночі, що й у бота, — за вибраний період (до 3 діб).
+    nightMaps = new NightMaps(fbUrl, fbSecret, async (f, t) =>
+    {
+        var r = await BuildNight(f, t, publishState: false);
+        return (r.png, r.plain);
+    });
+    if (!(args.Length >= 1 && args[0].Equals("nightrange", StringComparison.OrdinalIgnoreCase))) nightMaps.Start();
 }
 
 // ── 🌙 Пакетна генерація ночей:  dotnet run -- nightbatch [YYYY-MM-DD-from] [YYYY-MM-DD-to]
@@ -1432,7 +1443,14 @@ async Task RunCityDigest(CityChannel cc)
 }
 
 // ── 🌙 Підсумок ночі: зібрати з історії каналів → карта + текст + state ────────
-async Task<(byte[] png, string html, string plain, NightSummary.Data d)> BuildNight(DateTime from, DateTime to)
+async Task<(byte[] png, string html, string plain, NightSummary.Data d)> BuildNight(DateTime from, DateTime to, bool publishState = true)
+{
+    await nightGate.WaitAsync();
+    try { return await BuildNightCore(from, to, publishState); }
+    finally { nightGate.Release(); }
+}
+
+async Task<(byte[] png, string html, string plain, NightSummary.Data d)> BuildNightCore(DateTime from, DateTime to, bool publishState)
 {
     // Канали беремо зі списку діалогів (один запит) — а не ResolveUsername на кожен:
     // його Telegram жорстко лімітує (FLOOD_WAIT), і пуски/«у повітрі» тихо зникали.
@@ -1478,8 +1496,11 @@ async Task<(byte[] png, string html, string plain, NightSummary.Data d)> BuildNi
                 : "не знайдено") + $" · канали: {Names(official)}\n");
     }
     catch { }
-    MapWriter.NightJson = NightSummary.StateJson(d);
-    MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now); // підсумок одразу в застосунок
+    if (publishState)
+    {
+        MapWriter.NightJson = NightSummary.StateJson(d);
+        MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now); // підсумок одразу в застосунок
+    }
     return (MapImage.RenderNight(d), NightSummary.Caption(d, html: true), NightSummary.Caption(d, html: false), d);
 }
 
@@ -1549,6 +1570,13 @@ void SaveNightArchive(NightSummary.Data d, byte[] png, bool isCustom)
             await pub.Publish($"nights/{id}", itemJson);
         });
     }
+    // Ранкова ніч — і в «Підсумки» застосунку (карта як у бота відкривається одразу).
+    if (!isCustom && nightMaps is { } nm)
+        _ = Task.Run(async () =>
+        {
+            try { await nm.Publish(NightMaps.Id(d.From, d.To), NightMaps.Min(d.From), NightMaps.Min(d.To), png, NightSummary.Caption(d, html: false)); }
+            catch (Exception ex) { Console.Error.WriteLine("⚠ nightMaps · ранкова ніч: " + ex.Message); }
+        });
 }
 
 async Task BatchGenerateNights(DateTime fromDate, DateTime toDate)
