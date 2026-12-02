@@ -95,6 +95,14 @@ class OblastLookup {
   }
 }
 
+/// Місто зі спецстатусом під точкою («Київ», «Севастополь») — у нього немає району, тож історія
+/// тривог міста — його власні записи (`areaLog/Kiev City`).
+String? cityAsRaion(double lat, double lon) => switch (OblastLookup.instance.nameAt(lat, lon)) {
+      'Kiev City' => 'Київ',
+      "Sevastopol'" => 'Севастополь',
+      _ => null,
+    };
+
 class _Poly {
   final String name;
   final List<List<List<double>>> rings; // [ring][point][lon,lat]

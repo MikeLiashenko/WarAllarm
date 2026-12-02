@@ -1263,7 +1263,11 @@ function onTap(x, y, touch){
 
 // ── 📍 Район під пальцем → тривога зараз і 15 останніх (як «історія району» в застосунку) ──
 const hitC = document.createElement('canvas').getContext('2d');
+// Київ і Севастополь — міста без району: окремий «район» за полігоном міста, історія — areaLog/Kiev City.
+const CITY_RAIONS = [['Kiev City', 'Київ'], ["Sevastopol'", 'Севастополь']]
+  .map(([o, n]) => { const ob = OBLASTS.find(q => q.n === o); return ob && { n, r: ob.r, obl: o }; }).filter(Boolean);
 function raionAtXY(x, y){
+  for(const c of CITY_RAIONS){ ringPath(hitC, c.r); if(hitC.isPointInPath(x, y, 'evenodd')) return c; }
   for(const r of RAIONS){ ringPath(hitC, r.r); if(hitC.isPointInPath(x, y, 'evenodd')) return r; }
   return null;
 }
@@ -1275,14 +1279,16 @@ function pip(lon, lat, rings){
   }
   return inside;
 }
+// Область району — та, куди потрапляє більшість точок його контуру: перша точка лежить на межі й часто
+// «випадала» в сусідню (Білоцерківський → Черкаська, Броварський → Чернігівська — історія порожня).
 function oblastOf(r){
-  const p = r.r[0][0];
-  for(const ob of OBLASTS) if(pip(p[0], p[1], ob.r)) return ob.n;
-  // Точка межі могла випасти — беремо центр кільця.
-  let sx = 0, sy = 0; for(const q of r.r[0]){ sx += q[0]; sy += q[1]; }
-  const cx = sx/r.r[0].length, cy = sy/r.r[0].length;
-  for(const ob of OBLASTS) if(pip(cx, cy, ob.r)) return ob.n;
-  return null;
+  if(r.obl !== undefined) return r.obl;
+  const votes = new Map();
+  for(const ring of r.r) for(const p of ring)
+    for(const ob of OBLASTS) if(!CITY_RAIONS.some(c => c.obl === ob.n) && pip(p[0], p[1], ob.r)){ votes.set(ob.n, (votes.get(ob.n) || 0) + 1); break; }
+  let best = null, n = 0;
+  for(const [k, v] of votes) if(v > n){ best = k; n = v; }
+  return r.obl = best;
 }
 const histCache = new Map();   // область → { at, node }
 async function oblastNode(obl){

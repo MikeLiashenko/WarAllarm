@@ -144,7 +144,8 @@ List<RaionAlarm> raionAlarms(Map<dynamic, dynamic>? node, String raion, {int tak
       if (a is! List || a.length < 4 || a[1] is! num) continue;
       bool mine;
       if (a.length >= 6 && a[4] is num && a[5] is num) {
-        final r = OblastLookup.raions.nameAt((a[4] as num).toDouble(), (a[5] as num).toDouble());
+        final la = (a[4] as num).toDouble(), lo = (a[5] as num).toDouble();
+        final r = cityAsRaion(la, lo) ?? OblastLookup.raions.nameAt(la, lo);
         mine = r != null && _napo(r) == want;
       } else {
         mine = _napo(a[0].toString()) == want;

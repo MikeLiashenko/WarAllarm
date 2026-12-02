@@ -74,6 +74,29 @@ public static class AlarmSince
         }
     }
 
+    /// Початок тривоги району, що триває (для відтінків картинки каналів/бота); null — невідомо.
+    public static DateTime? RaionStart(string raion) { lock (Raion) return Raion.TryGetValue(raion, out var t) ? t : null; }
+
+    /// Початок тривоги на всю область (полігон англ.); окуповані — з 2022.
+    public static DateTime? OblastStart(string obl)
+    {
+        lock (Raion) return Oblast.TryGetValue(obl, out var t) ? t : Permanent.TryGetValue(obl, out var p) ? p : null;
+    }
+
+    /// Офлайн (mappng з WA_STATE): початки з `alertsSince` знімка Firebase {"r":{…},"o":{…}}.
+    public static void Seed(string json)
+    {
+        lock (Raion)
+        {
+            _loaded = true;
+            using var doc = JsonDocument.Parse(json);
+            foreach (var (key, dict) in new[] { ("r", Raion), ("o", Oblast) })
+                if (doc.RootElement.TryGetProperty(key, out var e))
+                    foreach (var p in e.EnumerateObject())
+                        dict[p.Name] = DateTimeOffset.FromUnixTimeMilliseconds(p.Value.GetInt64()).LocalDateTime;
+        }
+    }
+
     static void Load(DateTime now)
     {
         _loaded = true;

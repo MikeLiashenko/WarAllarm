@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../data/oblast_lookup.dart';
 import '../data/ukraine_geo.dart';
 import '../data/ukraine_oblasts.dart';
 import '../data/ukraine_raions.dart';
@@ -641,9 +642,14 @@ class UkraineMapState extends State<UkraineMap>
     final geo = _geo;
     if (geo == null || widget.onRaionTap == null) return;
     final b = (local - Offset(_tx, _ty)) / _scale;
+    final ll = _geoFit(_size, widget.insets).unproject(b);
+    // Київ і Севастополь — міста без району: окремий «район» за полігоном міста.
+    if (cityAsRaion(ll.dy, ll.dx) case final city?) {
+      widget.onRaionTap!(city, ll.dy, ll.dx);
+      return;
+    }
     for (final (name, path) in geo.raionPaths) {
       if (!path.contains(b)) continue;
-      final ll = _geoFit(_size, widget.insets).unproject(b);
       widget.onRaionTap!(name, ll.dy, ll.dx);
       return;
     }

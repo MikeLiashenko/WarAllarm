@@ -374,6 +374,17 @@ if (args.Length >= 5 && args[0].Equals("nightjr", StringComparison.OrdinalIgnore
 if (args.Length >= 2 && args[0].Equals("mappng", StringComparison.OrdinalIgnoreCase))
 {
     var snap0 = await OfficialAlerts.FetchFull();
+    // WA_STATE=state.json (знімок з Firebase) — тривоги й їхні початки звідти: так видно відтінки офлайн.
+    if (Environment.GetEnvironmentVariable("WA_STATE") is { Length: > 0 } stf && File.Exists(stf))
+    {
+        using var sd = System.Text.Json.JsonDocument.Parse(File.ReadAllText(stf));
+        Dictionary<string, string> Obj(string k) => sd.RootElement.TryGetProperty(k, out var e) && e.ValueKind == System.Text.Json.JsonValueKind.Object
+            ? e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "") : new();
+        var rai = Obj("raions"); var whole = Obj("oblastWhole");
+        snap0 = snap0 with { ByRaion = rai, ByOblastWhole = whole, ByPolygon = new(whole) };
+        if (sd.RootElement.TryGetProperty("alertsSince", out var asn)) AlarmSince.Seed(asn.GetRawText());
+    }
+    else AlarmSince.Update(snap0, DateTime.Now); // відтінки тривалості (з AreaLog, якщо знає)
     var demoT = new List<Threat>();
     if (args.Length >= 3 && args[2] == "demo")
     {

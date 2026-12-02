@@ -148,10 +148,12 @@ public static class MapImage
         // суша з легким градієнтом, тривоги — бордо / бурштин, межі — блакитні ──────
         var oblasts = ParseOblasts();
         int reds = 0, yellows = 0;
-        using var landRed = new SKPaint { Color = AlarmRed.WithAlpha(0x80), IsAntialias = true, Style = SKPaintStyle.Fill };
-        using var landYellow = new SKPaint { Color = AlarmYellow.WithAlpha(0x99), IsAntialias = true, Style = SKPaintStyle.Fill };
+        // Заливка тривоги — відтінок за тривалістю, як на сайті й у застосунку: світліший — щойно, глибший — давно.
+        using var landFill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+        SKPaint Fill(string lvl, DateTime? since) { landFill.Color = Shade(lvl, since).WithAlpha(0xE6); return landFill; }
         using var border = new SKPaint { Color = Primary.WithAlpha(0x80), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.1f, StrokeJoin = SKStrokeJoin.Round };
         var obPaths = new List<(string name, SKPath path, string whole)>();
+        DateTime? ObSince(string name) => AlarmSince.OblastStart(name);
         using var landPath = new SKPath();
         foreach (var (name, rings) in oblasts)
         {
@@ -223,14 +225,15 @@ public static class MapImage
                 if (t.DrawPos(DateTime.Now) is { } hpos && !t.Launch && (focus is null || _inZone is null || _inZone(t)))
                     canvas.DrawCircle(P(hpos.lon, hpos.lat), 22 + 5f * Math.Min(t.Amount, 8), hot);
 
-        foreach (var (_, path, wlv) in obPaths)
-            if (wlv is "red" or "yellow") canvas.DrawPath(path, wlv == "red" ? landRed : landYellow);
+        foreach (var (oname, path, wlv) in obPaths)
+            if (wlv is "red" or "yellow") canvas.DrawPath(path, Fill(wlv, ObSince(oname)));
 
         // ── Райони: розділення тривог (як на офіційній) — заливаємо ті, де тривога ─
         if (raionLevels is { Count: > 0 })
         {
             var rl = new Dictionary<string, string>();
-            foreach (var kv in raionLevels) rl[Napo(kv.Key)] = kv.Value;
+            var rs = new Dictionary<string, DateTime?>();
+            foreach (var kv in raionLevels) { rl[Napo(kv.Key)] = kv.Value; rs[Napo(kv.Key)] = AlarmSince.RaionStart(kv.Key); }
             using var raiBorder = new SKPaint { Color = new SKColor(0x82, 0x96, 0xB4, 0x48), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 0.6f };
             foreach (var (rname, rings) in ParseRaions())
             {
@@ -243,16 +246,16 @@ public static class MapImage
                     path.Close();
                 }
                 if (rl.TryGetValue(Napo(rname), out var rlv))
-                    canvas.DrawPath(path, rlv == "red" ? landRed : landYellow);
+                    canvas.DrawPath(path, Fill(rlv, rs.GetValueOrDefault(Napo(rname))));
                 canvas.DrawPath(path, raiBorder);
             }
         }
         // Межі областей (вони ж контур країни) і кольоровий край у повністю тривожних.
         foreach (var (_, path, _) in obPaths) canvas.DrawPath(path, border);
-        foreach (var (_, path, wlv) in obPaths)
+        foreach (var (oname, path, wlv) in obPaths)
         {
             if (wlv is not ("red" or "yellow")) continue;
-            using var edge = new SKPaint { Color = (wlv == "red" ? AlarmRed : AlarmYellow).WithAlpha(0xE6), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.4f, StrokeJoin = SKStrokeJoin.Round };
+            using var edge = new SKPaint { Color = Lerp(Shade(wlv, ObSince(oname)), SKColors.White, 0.18f).WithAlpha(0xE6), IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.4f, StrokeJoin = SKStrokeJoin.Round };
             canvas.DrawPath(path, edge);
         }
         if (zone is not null)
@@ -724,8 +727,15 @@ public static class MapImage
             }
         }
         y += kindRows * 30 + 22;
-        using (var sw = new SKPaint { Color = AlarmRed.WithAlpha(0xD0), IsAntialias = true }) canvas.DrawRoundRect(new SKRect(x, y - 12, x + 15, y + 2), 4, 4, sw);
-        using (var sw = new SKPaint { Color = AlarmYellow.WithAlpha(0xD0), IsAntialias = true }) canvas.DrawRoundRect(new SKRect(x + 140, y - 12, x + 155, y + 2), 4, 4, sw);
+        // Плашки — усі чотири відтінки (щойно → давно), як легенда тривалості на сайті.
+        void Swatch(float sx, SKColor[] shades)
+        {
+            using var sw = new SKPaint { IsAntialias = true,
+                Shader = SKShader.CreateLinearGradient(new SKPoint(sx, 0), new SKPoint(sx + 15, 0), shades, null, SKShaderTileMode.Clamp) };
+            canvas.DrawRoundRect(new SKRect(sx, y - 12, sx + 15, y + 2), 4, 4, sw);
+        }
+        Swatch(x, RedShades);
+        Swatch(x + 140, YellowShades);
         canvas.DrawText($"{L("тривога", "тревога")} {reds}", x + 21, y, cardText);
         canvas.DrawText($"{L("жовтий рівень", "жёлтый уровень")} {yellows}", x + 161, y, cardText);
         if (showHome)
@@ -1220,6 +1230,16 @@ public static class MapImage
     static readonly SKColor Bg = new(0x0A, 0x0D, 0x12), MapLand = new(0x16, 0x1D, 0x27),
         Primary = new(0x4C, 0x93, 0xFF), TextPrimary = new(0xEC, 0xF0, 0xF5), HomeBlue = new(0x5A, 0xA9, 0xFF),
         AlarmRed = new(0xC0, 0x30, 0x3F), AlarmYellow = new(0xF2, 0xB7, 0x05);
+
+    // Відтінки тривоги за тривалістю (як kAlarmRedShades/kAlarmYellowShades застосунку й SHADES сайту):
+    // < 30 хв, < 2 год, < 6 год, далі. Невідомий початок — другий відтінок.
+    static readonly SKColor[] RedShades = { new(0xC8, 0x39, 0x2F), new(0xA8, 0x32, 0x2A), new(0x92, 0x2E, 0x26), new(0x7D, 0x2A, 0x22) };
+    static readonly SKColor[] YellowShades = { new(0xDD, 0xB2, 0x1E), new(0xCC, 0xA1, 0x16), new(0xBC, 0x93, 0x14), new(0xA9, 0x84, 0x12) };
+    static SKColor Shade(string lvl, DateTime? since)
+    {
+        int b = since is not { } s0 ? 1 : (DateTime.Now - s0).TotalMinutes switch { < 30 => 0, < 120 => 1, < 360 => 2, _ => 3 };
+        return (lvl == "red" ? RedShades : YellowShades)[b];
+    }
 
     // kThreatColors застосунку: колір цілі за її силуетом.
     static SKColor CatColor(string cat) => cat switch
