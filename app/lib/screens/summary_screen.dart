@@ -7,12 +7,12 @@ import 'package:share_plus/share_plus.dart';
 
 import '../controllers/area_log_controller.dart';
 import '../controllers/map_data_controller.dart';
-import '../data/oblast_lookup.dart';
 import '../domain/area_history.dart' show fmtSpan;
 import '../domain/period_summary.dart';
 import '../theme/app_colors.dart';
 import '../widgets/bot_night_map.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/period_map.dart';
 import '../widgets/section_header.dart';
 import '../widgets/ui_kit.dart';
 import 'analytics_screen.dart' show ChartCard, KpiTile, ProgressLine;
@@ -160,7 +160,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
               if (_preset == 'night' && data.hasNight) ...[_botNight(data), const SizedBox(height: 16)],
               _kpis(s, c.maxWidth),
               const SizedBox(height: 16),
-              _row(wide, [(3, _mapCard(s)), (2, _oblastsCard(s))]),
+              _row(wide, [(3, PeriodMap(s: s)), (2, _oblastsCard(s))]),
               const SizedBox(height: 16),
               BotNightMap(from: from, to: to, label: label),
               const SizedBox(height: 16),
@@ -288,33 +288,6 @@ class _SummaryScreenState extends State<SummaryScreen> {
           ]),
         ),
     ]);
-  }
-
-  Widget _mapCard(PeriodSummary s) {
-    Widget dot(Color c, String t, {double r = 5}) => Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: r * 2, height: r * 2, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-          const SizedBox(width: 5),
-          Text(t, style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
-        ]);
-    return ChartCard(
-      title: 'Мапа періоду',
-      subtitle: 'Насиченіше — довше тривога · точки — сповіщення громад',
-      icon: Icons.map_outlined,
-      accent: AppColors.night,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        AspectRatio(
-          aspectRatio: 1.45,
-          child: CustomPaint(painter: _SummaryMapPainter(s, AppColors.isDark)),
-        ),
-        const SizedBox(height: 10),
-        Wrap(spacing: 14, runSpacing: 6, children: [
-          dot(const Color(0xFFFFD54A), 'БпЛА', r: 3),
-          dot(const Color(0xFFC77DFF), 'КАБ', r: 4),
-          dot(const Color(0xFFFF3B30), 'балістика', r: 4.5),
-          dot(const Color(0xFFFF8A1C), 'вибух'),
-        ]),
-      ]),
-    );
   }
 
   Widget _oblastsCard(PeriodSummary s) {
@@ -919,71 +892,4 @@ class _SummaryScreenState extends State<SummaryScreen> {
   }
 
   static int i0(DateTime d, DateTime now) => DateTime(now.year, now.month, now.day).difference(d).inDays;
-}
-
-/// Мапа періоду: області — за тривалістю тривоги, поверх — сповіщення громад і вибухи.
-class _SummaryMapPainter extends CustomPainter {
-  _SummaryMapPainter(this.s, this.dark);
-  final PeriodSummary s;
-  final bool dark;
-
-  static const _lon0 = 22.1, _lon1 = 40.3, _lat0 = 44.3, _lat1 = 52.4;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = math.cos(48.4 * math.pi / 180);
-    final wDeg = (_lon1 - _lon0) * k, hDeg = _lat1 - _lat0;
-    final scale = math.min(size.width / wDeg, size.height / hDeg);
-    final ox = (size.width - wDeg * scale) / 2, oy = (size.height - hDeg * scale) / 2;
-    Offset p(double lon, double lat) => Offset(ox + (lon - _lon0) * k * scale, oy + (_lat1 - lat) * scale);
-
-    final mins = {for (final o in s.oblasts) o.oblast: o};
-    final total = math.max(1, s.periodMinutes);
-    final land = dark ? const Color(0xFF1C2330) : const Color(0xFFE3E8EF);
-    final edge = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8
-      ..color = (dark ? const Color(0xFF7D9BC9) : const Color(0xFF5A6B85)).withValues(alpha: 0.55);
-    for (final (name, rings) in OblastLookup.instance.shapes) {
-      final path = Path()..fillType = PathFillType.evenOdd;
-      for (final r in rings) {
-        path.moveTo(p(r[0][0], r[0][1]).dx, p(r[0][0], r[0][1]).dy);
-        for (var i = 1; i < r.length; i++) {
-          final q = p(r[i][0], r[i][1]);
-          path.lineTo(q.dx, q.dy);
-        }
-        path.close();
-      }
-      final st = mins[name];
-      var fill = land;
-      if (st != null && st.minutes > 0) {
-        final share = (st.minutes / total).clamp(0.0, 1.0);
-        final base = st.redMinutes >= st.minutes * 0.5 ? const Color(0xFFC8392F) : const Color(0xFFCCA116);
-        fill = Color.lerp(land, base, 0.25 + 0.7 * share)!;
-      }
-      canvas.drawPath(path, Paint()..color = fill);
-      canvas.drawPath(path, edge);
-    }
-
-    const order = ['Drone', 'Kab', 'Ballistic', 'Missile', 'impact'];
-    for (final kind in order) {
-      final (c, r) = switch (kind) {
-        'Drone' => (const Color(0xFFFFD54A), 1.8),
-        'Kab' => (const Color(0xFFC77DFF), 2.6),
-        'Ballistic' || 'Missile' => (const Color(0xFFFF3B30), 3.0),
-        _ => (const Color(0xFFFF8A1C), 3.6),
-      };
-      final paint = Paint()..color = c.withValues(alpha: kind == 'Drone' ? 0.55 : 0.9);
-      for (final n in s.notes.where((n) => n.kind == kind)) {
-        final q = p(n.lon, n.lat);
-        if (kind == 'impact') {
-          canvas.drawCircle(q, r + 3, Paint()..color = c.withValues(alpha: 0.25));
-        }
-        canvas.drawCircle(q, r, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _SummaryMapPainter old) => old.s != s || old.dark != dark;
 }

@@ -371,6 +371,15 @@ if (args.Length >= 5 && args[0].Equals("nightjr", StringComparison.OrdinalIgnore
     return;
 }
 
+// ── Журнал цілей дня для «Підсумків» (офлайн):  dotnet run -- targetlog journal/2026-12-01.jsonl out.json
+if (args.Length >= 3 && args[0].Equals("targetlog", StringComparison.OrdinalIgnoreCase))
+{
+    var tday = DateTime.Parse(Path.GetFileNameWithoutExtension(args[1]));
+    File.WriteAllText(args[2], TargetLog.Build(args[1], tday));
+    Console.WriteLine($"✅ {args[2]}: {new FileInfo(args[2]).Length / 1024} КБ");
+    return;
+}
+
 if (args.Length >= 2 && args[0].Equals("mappng", StringComparison.OrdinalIgnoreCase))
 {
     var snap0 = await OfficialAlerts.FetchFull();
@@ -1210,6 +1219,7 @@ else
 var botToken = SecretOpt("telegram_bot_token");
 // 📈 Історія тривог по районах (аналітика «моїх місць» у застосунку й боті).
 AreaLog.Start(() => MapWriter.Publisher);
+TargetLog.Start(() => MapWriter.Publisher); // 🎯 усі типи цілей за днями — мапа «Підсумків»
 
 if (!string.IsNullOrWhiteSpace(botToken))
 {

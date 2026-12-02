@@ -65,8 +65,11 @@ public sealed class NightMaps
                    ?? throw new Exception("порожні правила");
         if (root["rules"] is not JsonObject rules) throw new Exception("нема rules");
         var want = JsonNode.Parse(Rules)!;
-        if (rules["nightMaps"] is JsonNode have && JsonNode.DeepEquals(have, want)) return;
+        var wantTl = JsonNode.Parse("{\".read\": true, \".write\": false}")!; // журнал цілей (TargetLog) — публічно для мапи
+        if (rules["nightMaps"] is JsonNode have && JsonNode.DeepEquals(have, want)
+            && rules["targetLog"] is JsonNode haveTl && JsonNode.DeepEquals(haveTl, wantTl)) return;
         rules["nightMaps"] = want;
+        rules["targetLog"] = wantTl;
         using var res = await Http.PutAsync(U(".settings/rules"), new StringContent(root.ToJsonString(), Encoding.UTF8, "application/json"));
         Console.WriteLine(res.IsSuccessStatusCode ? "🌙 Карти ночі: правила доступу оновлено" : $"⚠ nightMaps · правила: {(int)res.StatusCode}");
     }
