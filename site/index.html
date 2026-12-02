@@ -92,6 +92,26 @@
   #tcard .go{display:block;width:100%;margin-top:10px;background:var(--primary);color:#fff;border:0;border-radius:12px;padding:11px;
     font:inherit;font-weight:800;font-size:14.5px;cursor:pointer}
   #tcard .go:hover{background:#3B7FE6}
+  /* 📍 Район: тривога зараз і 15 останніх (натиск на район без цілі). */
+  #rcard{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:21;width:min(420px,calc(100vw - 20px));
+    max-height:min(70vh,560px);overflow:auto;background:rgba(17,22,29,.97);border:1px solid rgba(76,147,255,.3);border-radius:16px;
+    box-shadow:0 10px 32px rgba(0,0,0,.55);padding:12px 14px;display:none}
+  #rcard.on{display:block}
+  #rcard .h{display:flex;align-items:center;gap:8px}
+  #rcard .t{font-weight:800;font-size:16px}
+  #rcard .x{margin-left:auto;background:none;border:0;color:var(--mut);font-size:18px;cursor:pointer;padding:0 2px}
+  #rcard .now{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border-radius:12px;font-weight:700;font-size:14px;line-height:1.35}
+  #rcard .wk{color:var(--mut);font-size:12.5px;margin:8px 2px 4px}
+  #rcard .row{display:flex;align-items:center;gap:10px;padding:7px 2px;border-top:1px solid rgba(255,255,255,.06);font-size:13.5px}
+  #rcard .row:first-of-type{border-top:0}
+  #rcard .dot{width:10px;height:10px;border-radius:3px;flex:none}
+  #rcard .d{color:var(--mut);width:46px;flex:none;font-variant-numeric:tabular-nums}
+  #rcard .tm{flex:1;font-variant-numeric:tabular-nums}
+  #rcard .ln{color:var(--mut);font-variant-numeric:tabular-nums}
+  #rcard .on2{color:#FF6B5E;font-weight:800}
+  #rcard .msg{color:var(--mut);font-size:13px;padding:12px 2px}
+  #lgAlarm .dur{flex-basis:100%;color:var(--mut)}
+  #lgAlarm .dur i{width:26px!important}
   #v3d{position:fixed;inset:0;z-index:50;background:var(--bg);display:none}
   #v3d.on{display:block}
   #v3d iframe{width:100%;height:100%;border:0;display:block}
@@ -159,6 +179,8 @@
 </div>
 <div id="tcard" role="dialog" aria-label="Ціль"><div class="h"><img id="tcImg" alt=""><div><div class="t" id="tcT"></div><div class="s" id="tcS"></div></div>
   <button class="x" id="tcX" title="Закрити">✕</button></div><button class="go" id="tcGo">🏙 Стежити у 3D</button></div>
+<div id="rcard" role="dialog" aria-label="Район"><div class="h"><div class="t" id="rcT"></div><button class="x" id="rcX" title="Закрити">✕</button></div>
+  <div id="rcBody"></div></div>
 <div id="v3d"><iframe id="v3dF" title="Ціль у 3D над містом" allow="fullscreen"></iframe><button id="v3dX" title="Закрити 3D">✕</button></div>
 <div id="zoom"><button id="zin" title="Наблизити">+</button><button id="zout" title="Віддалити">−</button><button id="zfit" title="Уся країна">⤢</button><button id="zhome" title="Моє місто" hidden>📍</button><button id="z3d" class="txt" title="3D-карта">3D</button><button id="zrl" title="Повернути ліворуч" hidden>⟲</button><button id="zrr" title="Повернути праворуч" hidden>⟳</button><button id="ztilt" class="txt" title="Нахил" hidden>◢</button><button id="znorth" title="Північ угору" hidden><span style="display:inline-block;color:#FF6B5E;font-size:17px">▲</span></button></div>
 <script>
@@ -176,7 +198,17 @@ const isDistrict = n => n.includes('район') || ['Салтівка','Сал�
 const B = { lon0:22.14, lonSpan:18.09, lat1:52.38, latSpan:7.99 };
 // Палітра живої карти (app_colors.dart / ukraine_geo.dart kThreatColors).
 const PAL = { bg:'#0A0D12', land:'#161D27', primary:'#4C93FF', tx:'#ECF0F5', mut:'#9AA5B4',
-  red:'#C0303F', yellow:'#F2B705', near:'#FF453A' };
+  red:'#A8322A', yellow:'#CCA116', near:'#FF453A' };
+// ⏱ Тривоги — як у застосунку (ukraine_map.dart) і на map.ukrainealarm.com: майже непрозорі чисті тони.
+// Червоний від яскравого (щойно) до цеглястого #7D2A22 (годинами, окуповані), жовтий — золотий #CCA116.
+const SHADES = { red:['#C8392F','#A8322A','#922E26','#7D2A22'], yellow:['#DDB21E','#CCA116','#BC9314','#A98412'] };
+let SINCE_R = {}, SINCE_O = {};
+const normK = x => napo(x).toLowerCase();
+function bucketOf(ms){ if(!ms) return 1; const m = (Date.now()-ms)/60000; return m < 30 ? 0 : m < 120 ? 1 : m < 360 ? 2 : 3; }
+function shadeOf(lvl, ms){ return SHADES[lvl === 'red' ? 'red' : 'yellow'][bucketOf(ms)]; }
+function fillOf(lvl, ms){ return hexA(shadeOf(lvl, ms), .95); }
+const sinceObl = n => SINCE_O[n] || null;
+const sinceRai = n => SINCE_R[normK(n)] || null;
 const KC = { balist:'#FF3B30', missile:'#FF7A3C', banderol:'#FF5FA2', shahed:'#FFE14D', shahed_jet:'#FF9124',
   kab:'#C77DFF', avia:'#7DD3FC', fpv:'#2DD4BF', other:'#9AA6B2' };
 const KIND_LABEL = { balist:'балістика', missile:'ракети', banderol:'бандеролі', shahed:'шахеди',
@@ -523,15 +555,15 @@ function ringPath(c, rings){ c.beginPath(); for(const ring of rings){ for(let i=
 // 3D: область/район під тривогою — піднята плита зі стінками (як у застосунку), дальні — першими.
 function slabs(c, items){
   const list = [];
-  for(const { rings, lvl } of items){
+  for(const { rings, lvl, ms } of items){
     const fl = rings.map(r => r.map(p => PF(p[0], p[1])));
     let sy = 0, n = 0; for(const r of fl) for(const f of r){ sy += (f[0]-cam.cx)*cam.sy_ + (f[1]-cam.cyc)*cam.cy_; n++; }
-    list.push({ fl, lvl, d: n ? sy/n : 0 });
+    list.push({ fl, lvl, ms, d: n ? sy/n : 0 });
   }
   list.sort((a, b) => a.d - b.d);
   const hz0 = Math.min(2.6, Math.sqrt(view.s))*(fit.narrow ? 7 : 10);
-  for(const { fl, lvl } of list){
-    const col = lvl === 'red' ? PAL.red : PAL.yellow, hz = lvl === 'red' ? hz0 : hz0*.6;
+  for(const { fl, lvl, ms } of list){
+    const col = shadeOf(lvl, ms), hz = lvl === 'red' ? hz0 : hz0*.6;
     const edges = [];
     for(const r of fl) for(let i = 0; i < r.length; i++){
       const a = r[i], b = r[(i+1) % r.length];
@@ -547,7 +579,7 @@ function slabs(c, items){
     c.globalAlpha = .75; c.fill(); c.globalAlpha = 1;
     c.beginPath();
     for(const r of fl){ r.forEach((f, i) => { const q = proj(f, hz); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.closePath(); }
-    c.fillStyle = hexA(col, lvl === 'red' ? .62 : .66); c.fill('evenodd');
+    c.fillStyle = hexA(col, .95); c.fill('evenodd');
     c.strokeStyle = hexA(mix(col, '#FFFFFF', .25), .95); c.lineWidth = 1.2; c.stroke();
   }
 }
@@ -557,9 +589,12 @@ const napo = x => (x||'').replace(/[’ʼ'`]/g, "'");
 function drawBase(s){
   const oblW = s.oblastWhole || {}, raiLvl = {};
   if(s.raions) for(const k in s.raions) raiLvl[napo(k)] = s.raions[k];
+  const as = s.alertsSince || {};
+  SINCE_O = as.o || {}; SINCE_R = {}; for(const k in (as.r || {})) SINCE_R[normK(k)] = as.r[k];
+  const buckets = Object.keys(oblW).map(k => bucketOf(sinceObl(k))).join('') + Object.keys(raiLvl).map(k => bucketOf(sinceRai(k))).join('');
   // 3D під час жесту — легка основа (суша, області, плити) щокадру; спокій — повна (райони, підписи).
   const lite = cam.on && performance.now()-lastGesture < 220;
-  const key = W+'x'+H+'|'+view.s.toFixed(3)+','+view.tx.toFixed(1)+','+view.ty.toFixed(1)+'|'+JSON.stringify(oblW)+'|'+JSON.stringify(raiLvl)
+  const key = W+'x'+H+'|'+view.s.toFixed(3)+','+view.tx.toFixed(1)+','+view.ty.toFixed(1)+'|'+JSON.stringify(oblW)+'|'+JSON.stringify(raiLvl)+'|'+buckets
     + (cam.on ? '|3d'+cam.yaw.toFixed(1)+','+cam.pitch.toFixed(1)+(lite ? 'L' : '') : '');
   if(key === baseKey && base) return;
   if(!cam.on && base && performance.now()-lastGesture < 160) return; // жест триває — малюємо розтягнуту стару основу
@@ -576,14 +611,14 @@ function drawBase(s){
   const flat3d = !cam.on || cam.pitch < 4;
   if(flat3d) for(const ob of OBLASTS){
     const lvl = oblW[ob.n]; if(!lvl) continue;
-    ringPath(c, ob.r); c.fillStyle = lvl==='red' ? hexA(PAL.red,.5) : hexA(PAL.yellow,.6); c.fill('evenodd');
+    ringPath(c, ob.r); c.fillStyle = fillOf(lvl, sinceObl(ob.n)); c.fill('evenodd');
   }
   if(lite){
     c.strokeStyle = hexA(PAL.primary,.5); c.lineWidth = 1;
     for(const ob of OBLASTS){ ringPath(c, ob.r); c.stroke(); }
-    if(!flat3d) slabs(c, OBLASTS.filter(ob => oblW[ob.n]).map(ob => ({ rings: ob.r, lvl: oblW[ob.n] }))
-      .concat(RAIONS.filter(r => raiLvl[napo(r.n)]).map(r => ({ rings: r.r, lvl: raiLvl[napo(r.n)] }))));
-    else for(const ob of OBLASTS){ const lvl = oblW[ob.n]; if(lvl){ ringPath(c, ob.r); c.fillStyle = lvl==='red' ? hexA(PAL.red,.5) : hexA(PAL.yellow,.6); c.fill('evenodd'); } }
+    if(!flat3d) slabs(c, OBLASTS.filter(ob => oblW[ob.n]).map(ob => ({ rings: ob.r, lvl: oblW[ob.n], ms: sinceObl(ob.n) }))
+      .concat(RAIONS.filter(r => raiLvl[napo(r.n)]).map(r => ({ rings: r.r, lvl: raiLvl[napo(r.n)], ms: sinceRai(r.n) }))));
+    else for(const ob of OBLASTS){ const lvl = oblW[ob.n]; if(lvl){ ringPath(c, ob.r); c.fillStyle = fillOf(lvl, sinceObl(ob.n)); c.fill('evenodd'); } }
     baseLabels = [];
     for(const [nm, lon, lat] of CITIES){ const q = P(lon, lat); c.beginPath(); c.arc(q[0], q[1], 2.2, 0, 7); c.fillStyle = PAL.primary; c.fill(); }
     return;
@@ -592,15 +627,15 @@ function drawBase(s){
   for(const r of RAIONS){
     ringPath(c, r.r);
     const lvl = raiLvl[napo(r.n)];
-    if(lvl && flat3d){ c.fillStyle = lvl==='red' ? hexA(PAL.red,.5) : hexA(PAL.yellow,.6); c.fill('evenodd'); }
+    if(lvl && flat3d){ c.fillStyle = fillOf(lvl, sinceRai(r.n)); c.fill('evenodd'); }
     c.stroke();
   }
   c.strokeStyle = hexA(PAL.primary,.5); c.lineWidth = 1;
   for(const ob of OBLASTS){ ringPath(c, ob.r); c.stroke(); }
   c.lineWidth = 1.3;
   if(flat3d) for(const ob of OBLASTS){ const lvl = oblW[ob.n]; if(!lvl) continue; ringPath(c, ob.r); c.strokeStyle = hexA(lvl==='red'?PAL.red:PAL.yellow,.9); c.stroke(); }
-  else slabs(c, OBLASTS.filter(ob => oblW[ob.n]).map(ob => ({ rings: ob.r, lvl: oblW[ob.n] }))
-    .concat(RAIONS.filter(r => raiLvl[napo(r.n)]).map(r => ({ rings: r.r, lvl: raiLvl[napo(r.n)] }))));
+  else slabs(c, OBLASTS.filter(ob => oblW[ob.n]).map(ob => ({ rings: ob.r, lvl: oblW[ob.n], ms: sinceObl(ob.n) }))
+    .concat(RAIONS.filter(r => raiLvl[napo(r.n)]).map(r => ({ rings: r.r, lvl: raiLvl[napo(r.n)], ms: sinceRai(r.n) }))));
   // Міста: уся країна — обласні центри; при наближенні — як у застосунку: міста, далі
   // містечка, найближче — села (крапки рівномірно, підписи без накладань).
   const BIG = new Set(['Київ','Харків','Одеса','Дніпро','Львів','Запоріжжя','Миколаїв','Полтава','Суми','Чернігів','Вінниця','Херсон','Житомир','Ужгород','Луганськ','Сімферополь']);
@@ -965,8 +1000,9 @@ function updateLegend(icons, red, yel){
     (n ? `<span class="n">${n}</span>` : '') + `</button>`).join('');
   document.getElementById('lgHint').textContent = focusCat ? 'натисни ще раз — усі цілі' : list.length > 1 ? 'натисни тип — покажу лише його' : '';
   document.getElementById('lgAlarm').innerHTML =
-    `<span><i style="background:${hexA(PAL.red,.85)}"></i>тривога${red ? ' · ' + red + ' обл' : ''}</span>` +
-    `<span><i style="background:${hexA(PAL.yellow,.85)}"></i>жовтий рівень${yel ? ' · ' + yel : ''}</span>`;
+    `<span><i style="background:${hexA(PAL.red,.95)}"></i>тривога${red ? ' · ' + red + ' обл' : ''}</span>` +
+    `<span><i style="background:${hexA(PAL.yellow,.95)}"></i>жовтий рівень${yel ? ' · ' + yel : ''}</span>` +
+    `<span class="dur"><i style="background:linear-gradient(90deg,${SHADES.red.join(',')})"></i>яскравіше — щойно, глибше — давно · натисни район — історія</span>`;
 }
 
 // ?demo=1 — усі типи, як на живій карті (без мережі).
@@ -1218,8 +1254,122 @@ function onTap(x, y, touch){
     if(i.mo.landed || (focusCat && i.cat !== focusCat) || !i.t.id || findT(i.t.id) !== i.t) continue;   // лише справжні цілі, не зони й пуски
     const d = Math.hypot(i.x-x, i.y-y); if(d < bd){ bd = d; best = i; }
   }
-  if(best) showCard(best.t, best.cat); else hideCard();
+  if(best){ hideRaion(); showCard(best.t, best.cat); return; }
+  hideCard();
+  const rn = raionAtXY(x, y);
+  if(rn) showRaion(rn); else hideRaion();
 }
+
+// ── 📍 Район під пальцем → тривога зараз і 15 останніх (як «історія району» в застосунку) ──
+const hitC = document.createElement('canvas').getContext('2d');
+function raionAtXY(x, y){
+  for(const r of RAIONS){ ringPath(hitC, r.r); if(hitC.isPointInPath(x, y, 'evenodd')) return r; }
+  return null;
+}
+function pip(lon, lat, rings){
+  let inside = false;
+  for(const ring of rings) for(let i = 0, j = ring.length-1; i < ring.length; j = i++){
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if(((yi > lat) !== (yj > lat)) && (lon < (xj-xi)*(lat-yi)/(yj-yi)+xi)) inside = !inside;
+  }
+  return inside;
+}
+function oblastOf(r){
+  const p = r.r[0][0];
+  for(const ob of OBLASTS) if(pip(p[0], p[1], ob.r)) return ob.n;
+  // Точка межі могла випасти — беремо центр кільця.
+  let sx = 0, sy = 0; for(const q of r.r[0]){ sx += q[0]; sy += q[1]; }
+  const cx = sx/r.r[0].length, cy = sy/r.r[0].length;
+  for(const ob of OBLASTS) if(pip(cx, cy, ob.r)) return ob.n;
+  return null;
+}
+const histCache = new Map();   // область → { at, node }
+async function oblastNode(obl){
+  const c = histCache.get(obl);
+  if(c && Date.now()-c.at < 10*60000) return c.node;
+  const node = await fetch(DB+'/areaLog/'+encodeURIComponent(obl)+'.json', { cache:'no-store' }).then(r => r.json());
+  histCache.set(obl, { at: Date.now(), node: node || {} });
+  return node || {};
+}
+// Як raionAlarms() застосунку: записи району за назвою + громади, чия точка в районі; перекриття злиті.
+function raionAlarms(node, r, take = 15){
+  const want = normK(r.n), now = Date.now(), spans = [];
+  for(const day of Object.values(node || {})){
+    for(const a of ((day && day.a) || [])){
+      if(!Array.isArray(a) || a.length < 4 || typeof a[1] !== 'number') continue;
+      const mine = a.length >= 6 && typeof a[4] === 'number' ? pip(a[5], a[4], r.r) : normK(String(a[0])) === want;
+      if(!mine) continue;
+      const on = !(typeof a[2] === 'number' && a[2] > 0);
+      const s0 = a[1]*60000, e0 = on ? now : Math.max(s0, a[2]*60000);
+      spans.push({ s: s0, e: e0, lvl: a[3] || 2, on });
+    }
+  }
+  spans.sort((p, q) => p.s - q.s);
+  const m = [];
+  for(const sp of spans){
+    const last = m[m.length-1];
+    if(last && sp.s <= last.e){ last.e = Math.max(last.e, sp.e); last.lvl = Math.max(last.lvl, sp.lvl); last.on = last.on || sp.on; }
+    else m.push({ ...sp });
+  }
+  return m.reverse().slice(0, take);
+}
+const two = v => String(v).padStart(2, '0');
+const hm = t => { const d = new Date(t); return two(d.getHours())+':'+two(d.getMinutes()); };
+const dm = t => { const d = new Date(t); return d.getDate()+'.'+two(d.getMonth()+1); };
+function fmtSpan(ms){
+  const m = Math.round(ms/60000);
+  if(m < 1) return '<1 хв'; if(m < 60) return m+' хв';
+  const h = Math.floor(m/60), mm = m % 60;
+  if(h < 24) return mm ? h+' год '+mm+' хв' : h+' год';
+  const d = Math.floor(h/24);
+  if(d >= 365){ const y = Math.floor(d/365), mo = Math.floor((d % 365)/30); return mo ? y+' р. '+mo+' міс' : y+' р.'; }
+  if(d >= 30) return Math.floor(d/30)+' міс '+(d % 30)+' дн';
+  return d+' дн '+(h % 24)+' год';
+}
+const rcard = document.getElementById('rcard');
+let rcName = null;
+async function showRaion(r){
+  rcName = r.n;
+  const s = latest || {}, obl = oblastOf(r);
+  let lvl = null;
+  for(const k in (s.raions || {})) if(normK(k) === normK(r.n)) lvl = s.raions[k];
+  if(!lvl && obl && s.oblastWhole) lvl = s.oblastWhole[obl] || null;
+  const since = sinceRai(r.n) || (obl ? sinceObl(obl) : null);
+  document.getElementById('rcT').textContent = '📍 ' + r.n;
+  const body = document.getElementById('rcBody');
+  const nowBox = (list) => {
+    const col = lvl === 'red' ? PAL.red : lvl ? PAL.yellow : '#2FD17C';
+    let txt;
+    if(lvl){
+      const st = since || (list && list.find(a => a.on) || {}).s;
+      txt = (lvl === 'red' ? 'Повітряна тривога' : 'Жовтий рівень') +
+        (st ? ' · триває ' + fmtSpan(Date.now()-st) + ' (з ' + (Date.now()-st < 20*3600000 ? hm(st) : new Date(st).toLocaleDateString('uk-UA')) + ')' : '');
+    } else {
+      const last = list && list.find(a => !a.on);
+      txt = 'Зараз без тривоги' + (last ? ' · відбій ' + fmtSpan(Date.now()-last.e) + ' тому' : '');
+    }
+    return `<div class="now" style="background:${hexA(col, .16)}"><span>${lvl === 'red' ? '🔴' : lvl ? '🟡' : '🟢'}</span><span>${txt}</span></div>`;
+  };
+  body.innerHTML = nowBox(null) + '<div class="msg">Завантажую історію…</div>';
+  rcard.classList.add('on'); hideCard();
+  if(!obl){ body.innerHTML = nowBox(null) + '<div class="msg">Історії для цього району немає.</div>'; return; }
+  let list;
+  let all;
+  try{ all = raionAlarms(await oblastNode(obl), r, 9999); }
+  catch(e){ if(rcName === r.n) body.innerHTML = nowBox(null) + '<div class="msg">Не вдалося завантажити історію — спробуй ще раз.</div>'; return; }
+  if(rcName !== r.n) return;                 // уже натиснули інший район
+  list = all.slice(0, 15);
+  const week = all.filter(a => Date.now()-a.s < 7*86400000);
+  const wk = week.length ? `<div class="wk">За 7 днів: ${week.length} тривог, разом ${fmtSpan(week.reduce((t, a) => t + (a.e-a.s), 0))}</div>` : '';
+  const rows = list.length ? list.map(a =>
+    `<div class="row"><span class="dot" style="background:${a.lvl >= 2 ? PAL.red : PAL.yellow}"></span>` +
+    `<span class="d">${dm(a.s)}</span><span class="tm">${hm(a.s)}–${a.on ? '<span class="on2">триває</span>' : hm(a.e)}</span>` +
+    `<span class="ln">${fmtSpan(a.e-a.s)}</span></div>`).join('')
+    : '<div class="msg">За останні 60 днів тривог тут не було.</div>';
+  body.innerHTML = nowBox(list) + wk + `<div class="wk">Останні ${Math.min(15, list.length) || ''} тривог</div>` + rows;
+}
+function hideRaion(){ rcName = null; rcard.classList.remove('on'); }
+document.getElementById('rcX').onclick = hideRaion;
 function showCard(t, cat){
   cardId = t.id;
   document.getElementById('tcImg').src = iconURL(cat);
@@ -1247,7 +1397,7 @@ function close3d(){
   if(tg && tg.BackButton){ tg.BackButton.offClick(close3d); tg.BackButton.hide(); }
 }
 document.getElementById('v3dX').onclick = close3d;
-addEventListener('keydown', e => { if(e.key === 'Escape'){ if(v3dId) close3d(); else hideCard(); } });
+addEventListener('keydown', e => { if(e.key === 'Escape'){ if(v3dId) close3d(); else { hideCard(); hideRaion(); } } });
 function push3d(){
   if(!v3dId || !v3dF.contentWindow) return;
   const t = findT(v3dId);
