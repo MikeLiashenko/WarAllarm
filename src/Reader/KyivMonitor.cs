@@ -87,6 +87,11 @@ public static class KyivMonitor
         if (strongClear && !ballistic)
             return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
 
+        // Прогноз, а не ціль: «Є інформація про можливий російський ракетний удар вранці по Києву — Зеленський»
+        // (1.12 08:40) — ракети на Київ ще немає; пуски й курс — окремими постами.
+        if (BallisticAlert.Forecast.IsMatch(low) && !Regex.IsMatch(low, @"курс|летить|→|пуск(?!ов)|пуски|над\s+(?:києвом|містом)|заховайт|вибух"))
+            return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
+
         bool activeThreat = hide || ballistic || Regex.IsMatch(low,
             @"курс|летить|проривається|підліт|тривог|уважно|шахед|шахід|бпла|дрон|каб|реактивн");
 
