@@ -163,7 +163,7 @@ class _RaionHistoryState extends State<_RaionHistory> {
                           height: 10,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: a.level >= 2 ? const Color(0xFFC0303F) : const Color(0xFFF2B705),
+                            color: a.level >= 2 ? const Color(0xFFC8392F) : const Color(0xFFDDB21E),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -173,6 +173,19 @@ class _RaionHistoryState extends State<_RaionHistory> {
                             '${a.end == null ? 'зараз' : (sameDay ? _hm(a.end!) : '${_two(a.end!.day)}.${_two(a.end!.month)} ${_hm(a.end!)}')}',
                             style: TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
                           ),
+                        ),
+                        Container(
+                          margin: const EdgeInsets.only(right: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (a.level >= 2 ? const Color(0xFFA8322A) : const Color(0xFFCCA116)).withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(a.level >= 2 ? 'червона' : 'жовта',
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: a.level >= 2 ? const Color(0xFFFF6B5E) : const Color(0xFFE7BE3A))),
                         ),
                         Text(a.end == null ? 'триває ${fmtSpan(d)}' : fmtSpan(d),
                             style: TextStyle(

@@ -107,7 +107,8 @@
   #rcard .dot{width:10px;height:10px;border-radius:3px;flex:none}
   #rcard .d{color:var(--mut);width:46px;flex:none;font-variant-numeric:tabular-nums}
   #rcard .tm{flex:1;font-variant-numeric:tabular-nums}
-  #rcard .ln{color:var(--mut);font-variant-numeric:tabular-nums}
+  #rcard .ln{color:var(--mut);font-variant-numeric:tabular-nums;min-width:74px;text-align:right}
+  #rcard .lv{font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;flex:none}
   #rcard .on2{color:#FF6B5E;font-weight:800}
   #rcard .msg{color:var(--mut);font-size:13px;padding:12px 2px}
   #lgAlarm .dur{flex-basis:100%;color:var(--mut)}
@@ -1304,14 +1305,19 @@ function raionAlarms(node, r, take = 15){
       spans.push({ s: s0, e: e0, lvl: a[3] || 2, on });
     }
   }
-  spans.sort((p, q) => p.s - q.s);
-  const m = [];
-  for(const sp of spans){
-    const last = m[m.length-1];
-    if(last && sp.s <= last.e){ last.e = Math.max(last.e, sp.e); last.lvl = Math.max(last.lvl, sp.lvl); last.on = last.on || sp.on; }
-    else m.push({ ...sp });
-  }
-  return m.reverse().slice(0, take);
+  // Зливаємо перекриття лише одного рівня: жовта й червона — різні тривоги (жовта, яку цілком накрила
+  // червона, — не окремий рядок).
+  const merge = lv => {
+    const out = [];
+    for(const sp of spans.filter(x => (x.lvl >= 2 ? 2 : 1) === lv).sort((p, q) => p.s - q.s)){
+      const last = out[out.length-1];
+      if(last && sp.s <= last.e){ last.e = Math.max(last.e, sp.e); last.on = last.on || sp.on; }
+      else out.push({ s: sp.s, e: sp.e, lvl: lv, on: sp.on });
+    }
+    return out;
+  };
+  const red = merge(2), yel = merge(1).filter(y => !red.some(r => r.s <= y.s && y.e <= r.e));
+  return red.concat(yel).sort((p, q) => q.s - p.s).slice(0, take);
 }
 const two = v => String(v).padStart(2, '0');
 const hm = t => { const d = new Date(t); return two(d.getHours())+':'+two(d.getMinutes()); };
@@ -1362,8 +1368,9 @@ async function showRaion(r){
   const week = all.filter(a => Date.now()-a.s < 7*86400000);
   const wk = week.length ? `<div class="wk">За 7 днів: ${week.length} тривог, разом ${fmtSpan(week.reduce((t, a) => t + (a.e-a.s), 0))}</div>` : '';
   const rows = list.length ? list.map(a =>
-    `<div class="row"><span class="dot" style="background:${a.lvl >= 2 ? PAL.red : PAL.yellow}"></span>` +
+    `<div class="row"><span class="dot" style="background:${a.lvl >= 2 ? SHADES.red[0] : SHADES.yellow[0]}"></span>` +
     `<span class="d">${dm(a.s)}</span><span class="tm">${hm(a.s)}–${a.on ? '<span class="on2">триває</span>' : hm(a.e)}</span>` +
+    `<span class="lv" style="color:${a.lvl >= 2 ? '#FF6B5E' : '#E7BE3A'};background:${hexA(a.lvl >= 2 ? PAL.red : PAL.yellow, .22)}">${a.lvl >= 2 ? 'червона' : 'жовта'}</span>` +
     `<span class="ln">${fmtSpan(a.e-a.s)}</span></div>`).join('')
     : '<div class="msg">За останні 60 днів тривог тут не було.</div>';
   body.innerHTML = nowBox(list) + wk + `<div class="wk">Останні ${Math.min(15, list.length) || ''} тривог</div>` + rows;

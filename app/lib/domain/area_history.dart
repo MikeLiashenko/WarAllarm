@@ -158,20 +158,29 @@ List<RaionAlarm> raionAlarms(Map<dynamic, dynamic>? node, String raion, {int tak
       if (ongoing) open.add(sp);
     }
   }
-  spans.sort((a, b) => a.start.compareTo(b.start));
-  final merged = <(_Span, bool)>[];
-  for (final s in spans) {
-    if (merged.isNotEmpty && !s.start.isAfter(merged.last.$1.end)) {
-      final m = merged.last.$1;
-      if (s.end.isAfter(m.end)) m.end = s.end;
-      if (s.level > m.level) m.level = s.level;
-      if (open.contains(s)) merged[merged.length - 1] = (m, true);
-    } else {
-      merged.add((_Span(s.start, s.end, s.level), open.contains(s)));
+  // Зливаємо перекриття лише одного рівня: жовта й червона — різні тривоги; жовта, яку цілком
+  // накрила червона, — не окремий рядок.
+  List<(_Span, bool)> merge(int lv) {
+    final out = <(_Span, bool)>[];
+    for (final s in spans.where((x) => (x.level >= 2 ? 2 : 1) == lv).toList()..sort((a, b) => a.start.compareTo(b.start))) {
+      if (out.isNotEmpty && !s.start.isAfter(out.last.$1.end)) {
+        final m = out.last.$1;
+        if (s.end.isAfter(m.end)) m.end = s.end;
+        if (open.contains(s)) out[out.length - 1] = (m, true);
+      } else {
+        out.add((_Span(s.start, s.end, lv), open.contains(s)));
+      }
     }
+    return out;
   }
+
+  final red = merge(2);
+  final yellow = merge(1)
+      .where((y) => !red.any((r) => !r.$1.start.isAfter(y.$1.start) && !y.$1.end.isAfter(r.$1.end)))
+      .toList();
+  final all = [...red, ...yellow]..sort((a, b) => b.$1.start.compareTo(a.$1.start));
   return [
-    for (final (s, on) in merged.reversed.take(take)) RaionAlarm(s.start, on ? null : s.end, s.level),
+    for (final (s, on) in all.take(take)) RaionAlarm(s.start, on ? null : s.end, s.level),
   ];
 }
 
