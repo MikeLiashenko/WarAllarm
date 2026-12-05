@@ -671,7 +671,12 @@ if (args.Length >= 2 && args[0].Equals("ballreplay", StringComparison.OrdinalIgn
             var loc = hs is { Tier: not SourceTier.Aggregator } ? hs.Oblasts
                 : khChannels.Contains(ch) ? new[] { "Харківська" } : kyChannels.Contains(ch) ? new[] { "Київська" } : Array.Empty<string>();
             var kind = BallisticAlert.Classify(text);
-            if (kind == BallisticAlert.Kind.None) continue;
+            if (kind == BallisticAlert.Kind.None)
+            {
+                if (BallisticAlert.Restore(text, at) is { Length: > 0 } up)
+                    Console.WriteLine($"{at:HH:mm:ss} 📈 {"ЗНОВУ ПОВНА " + BallisticAlert.Names(up),-48} @{ch}: {text.Replace("\n", " ")[..Math.Min(80, text.Replace("\n", " ").Length)]}");
+                continue;
+            }
             bool ppo = kind == BallisticAlert.Kind.EnemyPpo;
             var cloc = hs is { Oblasts.Length: > 0 and <= 4 } ? hs.Oblasts : loc; // як наживо: регіональний агрегатор знімає свої області
             var scope = kind == BallisticAlert.Kind.Threat ? BallisticAlert.ScopeOf(loc, text, at) : BallisticAlert.CancelScope(cloc, text);
@@ -3481,7 +3486,16 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
 {
     var now = DateTime.Now;
     var kind = BallisticAlert.Classify(text);
-    if (kind == BallisticAlert.Kind.None) return;
+    if (kind == BallisticAlert.Kind.None)
+    {
+        // «Балістика на Канів» там, де загрозу знизили до 2 ⭐, — знову повна.
+        if (BallisticAlert.Restore(text, now) is { Length: > 0 } up)
+        {
+            Ui.Line(ConsoleColor.Red, $"📈 [{time}] {src} · балістика летить — загроза знову повна: {BallisticAlert.Names(up)}");
+            MapWriter.Write(MapPath, tracker, MyDistrict, now);
+        }
+        return;
+    }
     bool ppo = kind == BallisticAlert.Kind.EnemyPpo;
     if (kind == BallisticAlert.Kind.Threat)
     {

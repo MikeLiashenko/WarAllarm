@@ -279,7 +279,9 @@ public sealed class ThreatTracker
             // Приблизні (місто не знайдено → центр області): ключ із НАЗВОЮ міста, щоб
             // «Літин» і «Гнівань» не злипались в одну ціль із останнім ×N (губились дрони).
             // На карті вони все одно в одній точці — кластер МapWriter підсумує ×N.
-            var key = approx ? $"UA:обл:{gp.name}:{(ev.City ?? "").ToLowerInvariant()}:{ev.Kind}" : $"UA:{gp.name}:{ev.Kind}";
+            // «Циркон на Канів» і «КР на Канів» — різні мітки: окремий ключ, щоб псевдонім місця не злив їх (5.12 08:28).
+            var kseg = ev.Kind == ThreatKind.Missile && IsHyper(ev.Extra) ? "Hyper" : ev.Kind.ToString();
+            var key = approx ? $"UA:обл:{gp.name}:{(ev.City ?? "").ToLowerInvariant()}:{kseg}" : $"UA:{gp.name}:{kseg}";
             var placeKey = key;
             if (_alias.TryGetValue(key, out var aliased) && _active.ContainsKey(aliased)) key = aliased;
             bool isNew = !_active.TryGetValue(key, out var t);
@@ -334,7 +336,7 @@ public sealed class ThreatTracker
             if (isNew && ev.Kind == ThreatKind.Missile && (approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal)) && !Slang.NewTarget(ev.Raw)
                 && _active.Values.Where(c => c.Kind == ThreatKind.Missile && c.Zone == "UA" && !c.Launch && !c.Down && !c.Approx && c.Pos is not null
                                             && !c.LastPlace.EndsWith("(обл.)", StringComparison.Ordinal)
-                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && SameAmmo(ev.Extra, c.Ammo)
+                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && SameAmmo(ev.Extra, c.Ammo) && IsHyper(c.Ammo) == IsHyper(ev.Extra)
                                             && ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos) <= 250)
                        .OrderBy(c => ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos)).FirstOrDefault() is { } grp)
             {
@@ -626,6 +628,7 @@ public sealed class ThreatTracker
     // це та сама група, а не нові ракети з-за брянського кордону (мітка летіла 298 км з півночі; «Ціль на Київ» —
     // теж). Нова ракета без «звідки» стартує з найближчої ракети, що вже летить (≤ 250 км, ближче за кордон).
     static readonly Regex Hyper = new(@"циркон|кинджал|х-?22|х-?32|онікс|х-?47|балісти|іскандер|кн-?23", RegexOptions.IgnoreCase);
+    public static bool IsHyper(string? ammo) => ammo is { Length: > 0 } && Hyper.IsMatch(ammo);
     (double lat, double lon)? GroupStart(Threat t, (double lat, double lon) pos, DateTime now)
     {
         if (Hyper.IsMatch(t.Ammo ?? "")) return null;
@@ -757,6 +760,7 @@ public sealed class ThreatTracker
                 if (age > TimeSpan.FromMinutes(15) || age < TimeSpan.Zero) continue;
                 if (jet && c.Ammo is not null && !IsJet(c.Ammo)) continue;
                 if (plain && IsJet(c.Ammo)) continue;
+                if (ev.Kind == ThreatKind.Missile && IsHyper(c.Ammo) != IsHyper(ev.Extra)) continue; // крилаті «на Черкащину» — не «Циркон»
                 var here = c.DrawPos(now) ?? cp;
                 var poly = OblastGeo.PolyName(here.lat, here.lon);
                 // Той самий пост уже поставив ціль точно («в бік Запоріжжя, потім можливо на Дніпропетровщину»,
@@ -1030,6 +1034,8 @@ public sealed class ThreatTracker
         {
             if (c.Kind != ThreatKind.Missile || c.Zone != "UA" || c.Launch || c.Approx || c.Down || c.Pos is not { } cp) continue;
             if (now - c.LastUpdate > TimeSpan.FromMinutes(8) || !SameAmmo(ev.Extra, c.Ammo)) continue;
+            // «Циркон» не кружляє над областю: «Ракета курсом на Золотоношу» за 2 хв після нього — інша ракета (5.12 08:30).
+            if (IsHyper(c.Ammo) != IsHyper(ev.Extra)) continue;
             double km = Math.Min(ThreatGeo.Km(cp, pos), ThreatGeo.Km(c.DrawPos(now) ?? cp, pos));
             // Крилата летить ~13 км/хв, а канали називають різні місця по ходу групи («Максимівка», «Коломак», «Полтава»,
             // «Кременчук» за 5 хв): допуск росте з часом від останнього оновлення, але не далі 250 км.
@@ -1107,6 +1113,9 @@ public sealed class ThreatTracker
         // висіла трьома групами — «крилата» ×77, «Х-101» ×32, «бандероль» ×27 в 11:00).
         // «Бандероль» — сленг для будь-якої крилатої (1.12 харківські канали так звали Х-101 тієї ж хвилі).
         static bool Generic(string n) => n is "" or "крилата" or "крилаті" or "ракета" or "ракети" or "кр" or "ціль" or "бандерол" || n.StartsWith("крилат");
+        // «Циркон» / «Кинджал» — не крилата: «Циркон на Яготин» злився з групою Х-101 і розвернув її на Яготин (5.12 08:28).
+        if (a is not null && b is not null && IsHyper(a) != IsHyper(b)
+            && Norm(IsHyper(a) ? b : a) is not ("" or "ракета" or "ракети" or "ціль")) return false;
         return a is null || b is null || Norm(a) == Norm(b) || Generic(Norm(a)) || Generic(Norm(b));
     }
 

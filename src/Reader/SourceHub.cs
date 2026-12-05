@@ -208,7 +208,7 @@ public static class PlaceFinder
         (@"^львов(?:а|у|і|ом)$", "Львів", 49.84, 24.03), // «на Львова» — місто, а не село Львове на Херсонщині
         (@"^канатов", "Канатове", 48.580, 32.376),
         // «Ракети Х-101 підходять до Канева» (5.12 08:29) — ставало Канавами на Полтавщині (за 200 км).
-        (@"^кан[еі]в(?:а|у|і|ом)?$|^канев", "Канів", 49.7519, 31.4700),
+        (@"^кан[еіи]в(?:а|у|і|е|ом)?$|^канев", "Канів", 49.7519, 31.4700),
         // «Кривого Рогу», «Кривому Розі», «Кривим Рогом» — і/о в другому слові скелет не ловить.
         (@"^крив\p{L}* ро[гз]", "Кривий Ріг", 47.9057, 33.3940),
         (@"^шпитьк", "Шпитьки", 50.415, 30.120),
@@ -545,6 +545,10 @@ public static class PlaceFinder
         // Курований виграє, якщо збіг не гірший («Оболонь»); інакше точніший з повного
         // («на Миколаївку» → Миколаївка, а не Миколаїв).
         if (cur is { } cv && (best is null || curScore >= Score(best.Value.name, q))) return cv;
+        // Орієнтир із [Aliases] далеко від регіону каналу — все одно краще, ніж схоже село поруч: миколаївський
+        // канал «баллистика на Канев» (5.12 08:28) ставав селом Каниж на Кіровоградщині.
+        if ((best is null || !Literal(best.Value.name, q)) && Landmark(q, rawLow, Array.Empty<string>(), double.MaxValue) is { } far
+            && Aliases.Any(a => a.name == far.name)) return far;
         if (best is { } b) ThreatGeo.Learn(b.name, b.lat, b.lon);
         return best;
     }
@@ -774,6 +778,8 @@ public sealed class SourceHub
         // після «РСЗО на Липцы» — це дрон (28.11 01:53–02:16: у харківському каналі вісім «ракет»,
         // що розверталися над областю). Тип РСЗВ наступним постам не передаємо.
         if ((extra ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase)) { _ctx.Remove(user); return; }
+        // «Циркон на Канів», а за 5 хв «Ракета курсом на Новоархангельськ» — це вже не циркон (той долетів за 1–3 хв).
+        if (ThreatTracker.IsHyper(extra)) extra = null;
         _ctx[user] = (kind, extra, at);
         if (kind != ThreatKind.Kab) _ctxAir[user] = (kind, extra, at);
     }
@@ -1224,7 +1230,11 @@ public sealed class SourceHub
                     bestKind = ThreatKind.Drone;
                 // Курс і висота з ЦЬОГО поста («повз Турбів, курсом на Стрижавку») — трекеру для стрілки
                 // й «куди летить». Раніше хаб їх губив, і курс ПС ЗСУ на карту не потрапляв.
-                c.Ev = new ThreatEvent(bestKind, placeObl ?? ev.Oblast, gp.name, c.MaxCount, extra ?? c.Ev?.Extra, ev.Raw, ev.From ?? c.Ev?.From)
+                // «Циркон» / «Кинджал» / «Іскандер» долітає за 1–3 хв — назву не успадковуємо наступним постам про це місце:
+                // 5.12 08:28 «Циркон на Канів», а потім півгодини всі «КР на Канів», «Ракета курсом на Новоархангельськ»
+                // ставали «Цирконом» і зливалися з ним.
+                var keepExtra = c.Ev?.Extra is { } ce && !ThreatTracker.IsHyper(ce) ? ce : null;
+                c.Ev = new ThreatEvent(bestKind, placeObl ?? ev.Oblast, gp.name, c.MaxCount, extra ?? keepExtra, ev.Raw, ev.From ?? c.Ev?.From)
                 { Toward = ev.Toward, Side = ev.Side, Alt = ev.Alt };
 
                 // Балістика летить 1–3 хв, крилата (бандероль) — ~13 км щохвилини: друге джерело чекати нема коли.

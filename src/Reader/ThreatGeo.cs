@@ -260,6 +260,8 @@ public static class ThreatGeo
         if (string.IsNullOrWhiteSpace(city)) return null;
         var c = city.ToLowerInvariant().Trim().TrimEnd('.', ',', ';', ':', ')', '(', '!', '?').Trim();
         if (c.Length < 3) return null;
+        // «баллистика на Канев» (рос.) → «Канив» → село Каниж на Кіровоградщині, за 120 км (5.12 08:28).
+        if (System.Text.RegularExpressions.Regex.IsMatch(c, @"^кан[еіи]в(?:а|у|і|е|ом)?$")) return ("Канів", 49.7519, 31.4700);
         (string name, double lat, double lon)? best = null;
         int bestLen = 0;
         lock (P)

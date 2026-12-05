@@ -218,7 +218,7 @@ public static class BallisticAlert
         var local = Local(localCanon);
         // Канал двох областей (Харківщина + Донеччина) про «з Курська» — лише ті, куди з Курська б'ють (1.12 10:34:
         // @cxidua підняв Донеччину). Але «для нас превентивно» — канал сам оголошує тривогу своїй області.
-        bool forUs = Regex.IsMatch(text, @"(?<!\p{L})(?:для\s+нас|у\s+нас|по\s+нас|для\s+нашо\p{L}*|по\s+нашо\p{L}*)(?!\p{L})", O);
+        bool forUs = ForUs.IsMatch(text);
         // Канал однієї області сам вирішує, що загроза — його (харківський «з Брянська» — тривога Харківщині).
         if (local.Count > 0)
         {
@@ -235,13 +235,18 @@ public static class BallisticAlert
         return Direction(text) ?? Array.Empty<string>();
     }
 
+    static readonly Regex ForUs = new(@"(?<!\p{L})(?:для\s+нас|у\s+нас|по\s+нам?|для\s+нашо\p{L}*|по\s+нашо\p{L}*|нас\s+не\s+стосу\p{L}*)(?!\p{L})", O);
+
     /// Що знімає відбій / вороже ППО: названі чи свої області; «вороже ППО в Курську» — загрози з
     /// Курська; загальне «працює вороже ППО» / офіційний відбій — усі. Порожньо = усі.
     public static string[] CancelScope(IEnumerable<string> localCanon, string text)
     {
+        var local = Local(localCanon);
+        // «По нам поки тиша і мінус… Крилаті ракети наразі на Черкащині» (5.12 08:27 @dnipro_alerts) — про свою
+        // область, а Черкащину лише згадано: знижувало загрозу саме там, де за хвилину полетіла балістика на Канів.
+        if (local.Count > 0 && ForUs.IsMatch(text)) return local.ToArray();
         var said = Mentioned(text);
         if (said.Length > 0) return said;
-        var local = Local(localCanon);
         if (local.Count > 0) return local.ToArray();
         if (SiteOf(text) is { } s)
         {
@@ -288,6 +293,32 @@ public static class BallisticAlert
             var low = Active.Where(kv => !kv.Value.Low && (oblasts.Count == 0 || oblasts.Contains(kv.Key))).Select(kv => kv.Key).ToArray();
             foreach (var k in low) Active[k] = Active[k] with { Low = true };
             return low;
+        }
+    }
+
+    /// Балістика / «Циркон» уже летить на місто в області, де загрозу знизили до 2 ⭐ («поки тиша») → знову повна.
+    // 5.12 08:28–08:45: Черкащину знизили о 08:27, а потім «Балістика на Канів», «Ще 2 балістики на Канів!»,
+    // «Циркон на Канів» — і вона так і лишалась на 2 ⭐, поки по Каневу били.
+    public static string[] Restore(string text, DateTime now)
+    {
+        if (AfterNews.IsMatch(text) || Forecast.IsMatch(text)) return Array.Empty<string>();
+        var hit = new HashSet<string>();
+        foreach (var e in ThreatParser.Parse(text))
+        {
+            bool fast = e.Kind == ThreatKind.Ballistic
+                        || e.Kind == ThreatKind.Missile && Regex.IsMatch(e.Raw, @"циркон|zircon|іскандер|искандер", O);
+            if (!fast) continue;
+            var p = (e.City is { } c ? ThreatGeo.Resolve(c) : null) ?? ThreatGeo.ResolveOblast(e.Oblast ?? e.City);
+            if (p is { } q && OblastGeo.PolyName(q.lat, q.lon) is { } en) hit.Add(en);
+        }
+        if (hit.Count == 0) return Array.Empty<string>();
+        lock (Gate)
+        {
+            Expire(now);
+            var up = hit.Where(o => Active.TryGetValue(o, out var a) && a.Low).ToArray();
+            foreach (var o in up) Active[o] = Active[o] with { Low = false, Last = now };
+            if (up.Contains("Kiev") && Active.TryGetValue("Kiev City", out var kc) && kc.Low) Active["Kiev City"] = kc with { Low = false, Last = now };
+            return up;
         }
     }
 

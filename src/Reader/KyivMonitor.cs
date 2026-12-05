@@ -131,6 +131,11 @@ public static class KyivMonitor
         if (Slang.FarStrategic(low) && !hide)
             return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
 
+        // «Крилаті і Циркони атакують» (5.12 08:30 @chyste_neboo — дзеркало «…атакують Канів» від @kyiv_nebo, місце
+        // загубилось): «атакують» без «на Київ / над містом» — це розповідь, куди б'ють, а не загроза місту.
+        if (!hide && Regex.IsMatch(low, @"(?<!\p{L})(?:про)?атаку(?:ють|є|вали|вала|вав)(?!\p{L})") && !Regex.IsMatch(low, @"києв|київ|столиц|місто|нас(?!\p{L})"))
+            return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
+
         bool activeThreat = hide || ballistic || Regex.IsMatch(low,
             @"курс(?!ьк|к)|летить|проривається|підліт|тривог|уважно|шахед|шахід|бпла|дрон|каб|реактивн");
 

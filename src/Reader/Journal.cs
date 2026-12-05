@@ -88,7 +88,7 @@ public static class Journal
             {
                 var t = tr.IngestUa(e.Ev, at, (e.Place, e.Pos.lat, e.Pos.lon))?.Threat;
                 if (!show || t is null) continue;
-                var line = $"{at:HH:mm:ss} @{ch} {e.Place}: {Describe(t, at)}";
+                var line = $"{at:HH:mm:ss} @{ch} {e.Place}: {Describe(t, at)}{(Environment.GetEnvironmentVariable("WA_TRACE_EXTRA") is null ? "" : $" ‹{e.Ev.Kind}/{e.Ev.Extra}›")}";
                 if (filter is null || line.Contains(filter, StringComparison.OrdinalIgnoreCase)) Console.WriteLine(line);
             }
         }
