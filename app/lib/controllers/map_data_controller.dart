@@ -118,6 +118,8 @@ class MapDataController extends ChangeNotifier {
   // ☄ Загроза балістики по областях (state.ballThreat): область → район пуску (або '').
   // Ракети ще нема, але секунди вирішують — тривога в місцях цих областей.
   Map<String, String> _ballOblasts = const {};
+  // Області, де загрозу знизили («поки чисто / без цілей») — 2 ⭐ замість 4.
+  Set<String> _ballLow = const {};
   // 🛡 Області, де загрозу щойно зняли, бо «працює вороже ППО» (не пуски по нас).
   Set<String> _ppoOblasts = const {};
 
@@ -126,6 +128,13 @@ class MapDataController extends ChangeNotifier {
     if (!fresh || _ballOblasts.isEmpty) return null;
     final o = OblastLookup.instance.nameAt(lat, lon);
     return o == null ? null : _ballOblasts[o];
+  }
+
+  /// ☄ Загроза балістики в області точки знижена («поки чисто»): ракет зараз немає, загроза пуску діє.
+  bool ballisticLowAt(double lat, double lon) {
+    if (!fresh || _ballLow.isEmpty) return false;
+    final o = OblastLookup.instance.nameAt(lat, lon);
+    return o != null && _ballLow.contains(o);
   }
 
   /// 🛡 Загрозу балістики в області точки щойно зняли через вороже ППО.
@@ -504,12 +513,14 @@ class MapDataController extends ChangeNotifier {
     final ball = data['ballThreat'];
     final ballMap = <String, String>{};
     final ppoSet = <String>{};
+    final lowSet = <String>{};
     if (ball is Map) {
       final act = ball['active'];
       if (act is List) {
         for (final e in act.whereType<Map>()) {
           final o = (e['o'] ?? '').toString();
           if (o.isNotEmpty) ballMap[o] = (e['from'] ?? '').toString();
+          if (o.isNotEmpty && e['low'] == true) lowSet.add(o);
         }
       }
       final ppo = ball['ppo'];
@@ -518,6 +529,7 @@ class MapDataController extends ChangeNotifier {
       }
     }
     _ballOblasts = ballMap;
+    _ballLow = lowSet;
     _ppoOblasts = ppoSet;
 
     final nuc = data['nuclear'];

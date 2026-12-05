@@ -404,6 +404,40 @@ public static class NightSummary
         try { return await f(); } catch { return new(); }
     }
 
+    /// Нічне вікно (вечір → ранок, ≤ 18 год) — «Підсумок ночі»; інакше — «Підсумок періоду».
+    public static bool IsNight(Data d) => d.To - d.From <= TimeSpan.FromHours(18) && (d.From.Hour >= 15 || d.From.Hour < 3);
+    public static string Title(Data d) => IsNight(d) ? "Підсумок ночі" : "Підсумок періоду";
+
+    /// Довгий період (застосунок, «Підсумки» > 3 діб): з журналу постів сервера, а не з історії Telegram
+    /// (її лімітують). Звіти ПС ЗСУ за період — сумою (кожен ранковий звіт — про свою ніч).
+    public static Data FromJournalOfficial(IEnumerable<string> files, DateTime from, DateTime to)
+    {
+        var list = files.OrderBy(x => x).ToList();
+        var d = FromJournal(list, from, to);
+        var reps = new List<OfficialReport>();
+        bool night = to - from <= TimeSpan.FromHours(36);
+        foreach (var f in list)
+        {
+            var jd = DateTime.TryParse(Path.GetFileNameWithoutExtension(f), out var jdd) ? jdd : DateTime.Today;
+            foreach (var line in File.ReadLines(f).Where(l => l.Contains("\"ch\":\"kpszsu\"")))
+                try
+                {
+                    using var jdoc = System.Text.Json.JsonDocument.Parse(line);
+                    var at = jd + TimeSpan.Parse(jdoc.RootElement.GetProperty("t").GetString()!);
+                    // Ніч — останній звіт за вікно (+6 год); довгий період — усі, що вийшли після початку (+6 год) і до кінця (+6 год).
+                    if ((night ? at >= from : at >= from.AddHours(6)) && at <= to.AddHours(6)
+                        && OfficialReports.Parse(jdoc.RootElement.GetProperty("text").GetString() ?? "") is { } rep) reps.Add(rep);
+                }
+                catch { }
+        }
+        if (reps.Count == 0) return d;
+        if (night) return WithOfficial(d, reps[^1]);
+        var sum = new OfficialReport(reps.Sum(r => r.Missiles), reps.Sum(r => r.Drones), reps.Sum(r => r.Reactive), reps.Sum(r => r.Down), reps.Sum(r => r.Hits),
+            reps.SelectMany(r => r.MissileSites).Distinct().ToList(), reps.SelectMany(r => r.DroneSites).Distinct().ToList(),
+            string.Join(", ", reps.SelectMany(r => r.MissileTypes.Split(", ", StringSplitOptions.RemoveEmptyEntries)).Distinct()));
+        return WithOfficial(d, sum);
+    }
+
     public static string Period(Data d) =>
         d.From.Date == d.To.Date ? $"{d.From:dd.MM} {d.From:HH:mm}–{d.To:HH:mm}"
                                  : $"{d.From:dd.MM HH:mm} → {d.To:dd.MM HH:mm}";
@@ -414,7 +448,7 @@ public static class NightSummary
         string B(string s) => html ? $"<b>{H(s)}</b>" : s;
         string T(string s) => html ? H(s) : s;
         var sb = new StringBuilder();
-        sb.AppendLine("🌙 " + B("Підсумок ночі") + " · " + T(Period(d)));
+        sb.AppendLine((IsNight(d) ? "🌙 " : "🗓 ") + B(Title(d)) + " · " + T(Period(d)));
         if (d.Official is { } o)
         {
             sb.AppendLine("🛡 " + B("За даними Повітряних Сил:"));

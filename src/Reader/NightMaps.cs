@@ -10,7 +10,7 @@ using SkiaSharp;
 //   • сервер по одному збирає карту й кладе nightMaps/img/<id> = {f, t, ts, jpg (base64), cap};
 //   • стан — nightMaps/st/<id> = {s: queued|busy|done|error, m}.
 // Ранкова ніч (08:30) публікується сюди сама — «Ніч» у застосунку відкривається одразу.
-// Обмеження (Telegram лімітує історію): період ≤ 3 діб, не старший 30 днів, одна збірка за раз,
+// Період ≤ 3 діб — з історії Telegram (вона лімітована), до 31 дня — з журналу постів сервера; одна збірка за раз,
 // пауза між збірками й ліміт на годину. Правила доступу до вузла сервер дописує сам.
 public sealed class NightMaps
 {
@@ -19,7 +19,9 @@ public sealed class NightMaps
     readonly Func<DateTime, DateTime, Task<(byte[] png, string plain)>> _build;
     readonly Queue<DateTime> _recent = new();
     const int Keep = 40, PerHour = 12;
-    static readonly TimeSpan MaxSpan = TimeSpan.FromDays(3), Gap = TimeSpan.FromSeconds(20);
+    /// До стількох — з історії Telegram (як ранкова ніч); довше — з журналу сервера.
+    public static readonly TimeSpan TelegramSpan = TimeSpan.FromDays(3);
+    static readonly TimeSpan MaxSpan = TimeSpan.FromDays(31), Gap = TimeSpan.FromSeconds(20);
 
     public NightMaps(string baseUrl, string secret, Func<DateTime, DateTime, Task<(byte[] png, string plain)>> build)
     {
@@ -40,7 +42,7 @@ public sealed class NightMaps
       "req": {
         "$id": {
           ".write": "!data.exists() && newData.exists()",
-          ".validate": "$id.length <= 24 && newData.hasChildren(['f', 't', 'ts']) && newData.child('f').isNumber() && newData.child('t').isNumber() && newData.child('t').val() > newData.child('f').val() && newData.child('t').val() - newData.child('f').val() <= 4320 && newData.child('ts').isNumber() && newData.child('ts').val() <= now"
+          ".validate": "$id.length <= 24 && newData.hasChildren(['f', 't', 'ts']) && newData.child('f').isNumber() && newData.child('t').isNumber() && newData.child('t').val() > newData.child('f').val() && newData.child('t').val() - newData.child('f').val() <= 44640 && newData.child('ts').isNumber() && newData.child('ts').val() <= now"
         }
       }
     }
@@ -92,9 +94,9 @@ public sealed class NightMaps
         var from = Local(f); var to = Local(t);
         var now = DateTime.Now;
         if (to > now) to = now;
-        if (id != $"{f}_{t}" || to <= from || to - from > MaxSpan || from < now.AddDays(-30))
+        if (id != $"{f}_{t}" || to <= from || to - from > MaxSpan || from < now.AddDays(-62))
         {
-            await Status(id, "error", "Період — до 3 діб і не старший 30 днів.");
+            await Status(id, "error", "Період — до 31 дня і не старший 2 місяців.");
             return;
         }
         // Уже є готова (і період давно скінчився) — не збираємо вдруге.
@@ -104,11 +106,13 @@ public sealed class NightMaps
             await Status(id, "done");
             return;
         }
+        // Ліміт — лише на збірки з історії Telegram; довгий період іде з журналу сервера (лише процесор).
+        bool tg = to - from <= TelegramSpan;
         while (_recent.Count > 0 && now - _recent.Peek() > TimeSpan.FromHours(1)) _recent.Dequeue();
-        if (_recent.Count >= PerHour) { await Status(id, "error", "Сервер зайнятий — спробуйте за кілька хвилин."); return; }
-        if (_recent.Count > 0 && now - _recent.Last() < Gap) await Task.Delay(Gap - (now - _recent.Last()));
-        _recent.Enqueue(DateTime.Now);
-        await Status(id, "busy", "Збираю карту з каналів…");
+        if (tg && _recent.Count >= PerHour) { await Status(id, "error", "Сервер зайнятий — спробуйте за кілька хвилин."); return; }
+        if (tg && _recent.Count > 0 && now - _recent.Last() < Gap) await Task.Delay(Gap - (now - _recent.Last()));
+        if (tg) _recent.Enqueue(DateTime.Now);
+        await Status(id, "busy", tg ? "Збираю карту з каналів…" : "Збираю карту з журналу сервера…");
         Ui.Line(ConsoleColor.Magenta, $"🌙 Карта ночі для застосунку: {from:dd.MM HH:mm} → {to:dd.MM HH:mm}…");
         try
         {

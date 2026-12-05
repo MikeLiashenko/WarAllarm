@@ -65,7 +65,7 @@ class AlarmController extends ChangeNotifier {
     DangerStars? best;
     for (final pl in _map.alarmPlaces) {
       final d = dangerStarsFor(pl, _map.alarmTargets,
-          aviation: _map.aviation, ballisticFrom: _map.ballisticAt(pl.lat, pl.lon));
+          aviation: _map.aviation, ballisticFrom: _map.ballisticAt(pl.lat, pl.lon), ballisticLow: _map.ballisticLowAt(pl.lat, pl.lon));
       if (best == null || d.stars > best.stars) best = d;
     }
     return best;

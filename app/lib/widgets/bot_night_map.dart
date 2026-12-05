@@ -10,16 +10,17 @@ import '../screens/analytics_screen.dart' show ChartCard;
 import '../services/rtdb_service.dart';
 import '../theme/app_colors.dart';
 
-/// 🌙 Карта «Підсумок ночі» — та сама картинка, що бот публікує вранці (треки, пуски, вибухи),
-/// за вибраний період. Малює сервер: застосунок кладе запит `nightMaps/req/<f_t>`,
-/// сервер збирає карту з історії каналів і кладе `nightMaps/img/<f_t>` (JPEG base64 + підпис).
+/// 🗺 Карта як у бота — та сама картинка, що бот публікує вранці (треки, пуски, вибухи, звіт ПС ЗСУ),
+/// за БУДЬ-ЯКИЙ вибраний період (до 31 дня). Малює сервер: застосунок сам кладе запит
+/// `nightMaps/req/<f_t>`, сервер збирає карту (до 3 діб — з історії каналів, довше — з журналу
+/// постів) і кладе `nightMaps/img/<f_t>` (JPEG base64 + підпис).
 class BotNightMap extends StatefulWidget {
   const BotNightMap({super.key, required this.from, required this.to, required this.label});
   final DateTime from, to;
   final String label;
 
-  /// Довше за 3 доби сервер не збирає (Telegram лімітує історію).
-  static const maxSpan = Duration(days: 3);
+  /// Довше сервер не збирає (журнал постів зберігається обмежено).
+  static const maxSpan = Duration(days: 31);
 
   @override
   State<BotNightMap> createState() => _BotNightMapState();
@@ -53,7 +54,9 @@ class _BotNightMapState extends State<BotNightMap> {
 
   String get _id => '${_f}_$_t';
   bool get _tooLong => widget.to.difference(widget.from) > BotNightMap.maxSpan;
-  bool get _tooOld => widget.from.isBefore(DateTime.now().subtract(const Duration(days: 30)));
+  bool get _tooOld => widget.from.isBefore(DateTime.now().subtract(const Duration(days: 60)));
+  /// Періоди, які вже замовили самі (автоматично) — щоб після помилки не замовляти по колу.
+  static final Set<String> _asked = {};
 
   @override
   void initState() {
@@ -104,7 +107,15 @@ class _BotNightMapState extends State<BotNightMap> {
       } else {
         // Може, хтось уже замовив — підхоплюємо стан.
         final st = await _db.getOnce('nightMaps/st/$id');
-        if (st is Map && (st['s'] == 'busy' || st['s'] == 'queued')) _startPolling();
+        if (!mounted || id != _id) return;
+        if (st is Map && (st['s'] == 'busy' || st['s'] == 'queued')) {
+          _startPolling();
+        } else if (_asked.add(id)) {
+          // Карти ще немає — замовляємо самі, без кнопки.
+          _loading = false;
+          unawaited(_request());
+          return;
+        }
       }
     } catch (_) {
       _msg = 'Не вдалося перевірити карту — немає зв\'язку.';
@@ -172,7 +183,7 @@ class _BotNightMapState extends State<BotNightMap> {
         return;
       }
       setState(() => _msg = switch (s) {
-            'busy' => 'Збираю карту з каналів… (${waited.inSeconds} с)',
+            'busy' => '${m.isEmpty ? 'Збираю карту…' : m} (${waited.inSeconds} с)',
             'queued' => 'У черзі${m.isEmpty ? '' : ' — $m'}…',
             _ => 'Чекаю на сервер… (${waited.inSeconds} с)',
           });
@@ -211,8 +222,8 @@ class _BotNightMapState extends State<BotNightMap> {
     Widget body;
     if (_tooLong || _tooOld) {
       body = _hint(_tooLong
-          ? 'Карта як у бота — за період до 3 діб. Оберіть «Ніч», «Доба», «3 дні» або свій коротший проміжок.'
-          : 'Карта як у бота — лише за останні 30 днів.');
+          ? 'Карта як у бота — за період до 31 дня. Оберіть коротший проміжок.'
+          : 'Карта як у бота — лише за останні 2 місяці.');
     } else if (img != null) {
       body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         GestureDetector(
@@ -251,8 +262,8 @@ class _BotNightMapState extends State<BotNightMap> {
     } else {
       body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(
-          'Сервер збере з каналів ту саму карту, що бот публікує вранці: треки дронів і ракет, '
-          'райони пусків, вибухи, звіт ПС ЗСУ. Займає до хвилини.',
+          'Та сама карта, що бот публікує вранці: треки дронів і ракет, райони пусків, '
+          'вибухи, звіт ПС ЗСУ — за вибраний період.',
           style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.textSecondary),
         ),
         if (_msg != null) ...[
@@ -264,16 +275,16 @@ class _BotNightMapState extends State<BotNightMap> {
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
             onPressed: _request,
-            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-            label: const Text('Зібрати карту'),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Спробувати ще'),
           ),
         ),
       ]);
     }
     return ChartCard(
-      title: 'Карта ночі (як у бота)',
+      title: 'Карта як у бота',
       subtitle: '${widget.label} · треки, пуски, вибухи',
-      icon: Icons.nights_stay_outlined,
+      icon: Icons.map_outlined,
       accent: AppColors.night,
       child: body,
     );

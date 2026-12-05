@@ -21,7 +21,7 @@ import 'situation.dart';
 /// 2.5 × радіуса). Удаляється — на зірку менше. Вибух поруч — ще +1.
 /// Беремо найнебезпечнішу ціль; 5+ бортів у досяжності — ще +1.
 /// Авіація над областю: загроза КАБ — 3, лише літаки — 2. Загроза балістики в області
-/// (☄ state.ballThreat) — щонайменше 4. Офіційна тривога — щонайменше 1.
+/// (☄ state.ballThreat) — щонайменше 4, знижена («поки чисто», low) — 2. Офіційна тривога — щонайменше 1.
 class DangerStars {
   final int stars; // 0..5
   final String level; // Спокійно / Низька / Помірна / Висока / Дуже висока / Критична
@@ -77,6 +77,7 @@ DangerStars dangerStarsFor(
   List<MapTarget> aviation = const [],
   String? officialLevel,
   String? ballisticFrom,
+  bool ballisticLow = false,
 }) {
   var best = 0, inReach = 0;
   var reason = '';
@@ -106,9 +107,11 @@ DangerStars dangerStarsFor(
       }
     }
   }
-  if (ballisticFrom != null && best < 4) {
-    best = 4;
-    reason = 'Загроза балістики${ballisticFrom.isNotEmpty ? ' · район пуску: $ballisticFrom' : ''}';
+  // Знижена («поки чисто / без цілей»): ракет зараз немає, але загроза пуску діє — 2 ⭐.
+  if (ballisticFrom != null && best < (ballisticLow ? 2 : 4)) {
+    best = ballisticLow ? 2 : 4;
+    reason = '${ballisticLow ? 'Загроза балістики (поки чисто)' : 'Загроза балістики'}'
+        '${ballisticFrom.isNotEmpty ? ' · район пуску: $ballisticFrom' : ''}';
   }
   if (officialLevel != null && best < 1) {
     best = 1;

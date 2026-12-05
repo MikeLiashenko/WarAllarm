@@ -1060,7 +1060,7 @@ public static class MapImage
             using var mp = new SKPaint { Color = new SKColor(0xFF, 0xD5, 0x00), IsAntialias = true };
             if (crescent != null) canvas.DrawPath(crescent, mp);
         }
-        canvas.DrawText($"Підсумок ночі  ·  {NightSummary.Period(d).Replace("→", "–")}", x0 + 28, y, periodP);
+        canvas.DrawText($"{NightSummary.Title(d)}  ·  {NightSummary.Period(d).Replace("→", "–")}", x0 + 28, y, periodP);
         DrawBrand(canvas, W - inner, y + 4, 24);
         y += 46; canvas.DrawText("Рух повітряних цілей над територією України", x0, y, big);
         y += 24 + chipH / 2;

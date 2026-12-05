@@ -351,20 +351,7 @@ if (args.Length >= 2 && args[0].Equals("place", StringComparison.OrdinalIgnoreCa
 // ── Підсумок ночі з журналів (офлайн):  dotnet run -- nightjr out.png "2026-11-02 18:00" "2026-11-03 08:00" journal/*.jsonl
 if (args.Length >= 5 && args[0].Equals("nightjr", StringComparison.OrdinalIgnoreCase))
 {
-    var nd = NightSummary.FromJournal(args.Skip(4), DateTime.Parse(args[2]), DateTime.Parse(args[3]));
-    // Як наживо (FindOfficial): звіт ПС ЗСУ з журналу — останній за вікно (+6 год).
-    OfficialReport? offRep = null;
-    foreach (var f in args.Skip(4).OrderBy(x => x))
-    {
-        var jd = DateTime.TryParse(Path.GetFileNameWithoutExtension(f), out var jdd) ? jdd : DateTime.Today;
-        foreach (var line in File.ReadLines(f).Where(l => l.Contains("\"ch\":\"kpszsu\"")))
-        {
-            using var jdoc = System.Text.Json.JsonDocument.Parse(line);
-            var jat = jd + TimeSpan.Parse(jdoc.RootElement.GetProperty("t").GetString()!);
-            if (jat >= nd.From && jat <= nd.To.AddHours(6) && OfficialReports.Parse(jdoc.RootElement.GetProperty("text").GetString() ?? "") is { } rep) offRep = rep;
-        }
-    }
-    if (offRep is not null) nd = NightSummary.WithOfficial(nd, offRep);
+    var nd = NightSummary.FromJournalOfficial(args.Skip(4), DateTime.Parse(args[2]), DateTime.Parse(args[3]));
     File.WriteAllBytes(args[1], MapImage.RenderNight(nd));
     Console.WriteLine(NightSummary.Caption(nd, html: false));
     Console.WriteLine($"точок {nd.Points.Count}, ракетних {nd.Points.Count(p => p.Kind == ThreatKind.Missile)}");
@@ -696,6 +683,11 @@ if (args.Length >= 2 && args[0].Equals("ballreplay", StringComparison.OrdinalIgn
                 var fresh = scope.Length > 0 ? BallisticAlert.Raise(scope, from, ch, at, text) : Array.Empty<string>();
                 Console.WriteLine($"{at:HH:mm:ss} ☄ {(fresh.Length > 0 ? "ТРИВОГА " + BallisticAlert.Names(fresh) : scope.Length == 0 ? "(області невідомі)" : "(ще діє)"),-48} @{ch}: {one}");
                 if (showPosts && fresh.Length > 0) foreach (var cc in sims) await SimPost(cc, cc.BallisticPost(from, fresh, at));
+            }
+            else if (kind == BallisticAlert.Kind.Lower)
+            {
+                var low = BallisticAlert.Lower(scope, at);
+                Console.WriteLine($"{at:HH:mm:ss} 📉 {(low.Length > 0 ? "ЗНИЖЕНО до 2⭐ " + BallisticAlert.Names(low) : "(нічого не діяло)"),-48} @{ch}: {one}");
             }
             else
             {
@@ -1162,9 +1154,18 @@ if (!string.IsNullOrWhiteSpace(fbSecret) && !(args.Length >= 1 && args[0].Equals
     var chatKids = (SecretOpt("chat_kids") ?? cfg.GetValueOrDefault("chat_kids") ?? "")
         .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
     new ChatRelay(fbUrl, fbSecret, chatAdmins, chatKids).Start();
-    // «Підсумки» в застосунку: та сама карта ночі, що й у бота, — за вибраний період (до 3 діб).
+    // «Підсумки» в застосунку: та сама карта, що й у бота, — за вибраний період. До 3 діб — з історії каналів
+    // (як ранкова ніч), довше (до 31 дня) — з журналу постів сервера (journal/*.jsonl).
     nightMaps = new NightMaps(fbUrl, fbSecret, async (f, t) =>
     {
+        if (t - f > NightMaps.TelegramSpan)
+        {
+            var files = Enumerable.Range(0, (int)(t.Date - f.Date).TotalDays + 1)
+                .Select(i => Path.Combine("journal", $"{f.Date.AddDays(i):yyyy-MM-dd}.jsonl")).Where(File.Exists).ToList();
+            if (files.Count == 0) throw new Exception("журналу за період немає");
+            var jd = NightSummary.FromJournalOfficial(files, f, t);
+            return (MapImage.RenderNight(jd), NightSummary.Caption(jd, html: false));
+        }
         var r = await BuildNight(f, t, publishState: false);
         return (r.png, r.plain);
     });
@@ -2377,7 +2378,7 @@ DangerStars.Result StarsAt(double lat, double lon)
     var obl = OblastGeo.PolyName(lat, lon);
     return DangerStars.For((lat, lon), tracker.Active, AviationFeed.At(lat, lon),
         officialAlarm: obl is not null && ActiveAlarmOblasts.Contains(obl),
-        ballistic: BallisticAlert.At(lat, lon, DateTime.Now));
+        ballistic: BallisticAlert.At(lat, lon, DateTime.Now), ballisticLow: BallisticAlert.IsLow(lat, lon, DateTime.Now));
 }
 
 static string RiskDot(int percent) => percent >= 50 ? "🔴" : percent >= 25 ? "🟠" : percent >= 10 ? "🟡" : "🟢";
@@ -3513,6 +3514,17 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
     }
     // Відбій / вороже ППО: названі / свої області; «ППО в Курську» — загрози з Курська; загальне — усі.
     var cscope = BallisticAlert.CancelScope(cancelLocal ?? localCanon, text);
+    if (kind == BallisticAlert.Kind.Lower)
+    {
+        // «Поки чисто / без цілей» — загроза діє, але знижена до 2 ⭐ (без постів у канали — між ракетами залпу так пишуть щохвилини).
+        var low = BallisticAlert.Lower(cscope, now);
+        if (low.Length > 0)
+        {
+            Ui.Line(ConsoleColor.DarkYellow, $"📉 [{time}] {src} · поки чисто — загрозу балістики знижено до 2⭐: {BallisticAlert.Names(low)}");
+            MapWriter.Write(MapPath, tracker, MyDistrict, now);
+        }
+        return;
+    }
     var gone = BallisticAlert.Cancel(cscope, ppo, now, text);
     if (gone.Length > 0)
     {

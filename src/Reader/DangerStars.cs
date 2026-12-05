@@ -74,7 +74,7 @@ public static class DangerStars
     }
 
     public static Result For((double lat, double lon) p, IEnumerable<Threat> threats,
-        AviationZone? aviation = null, bool officialAlarm = false, (bool on, string? from) ballistic = default)
+        AviationZone? aviation = null, bool officialAlarm = false, (bool on, string? from) ballistic = default, bool ballisticLow = false)
     {
         int best = 0, inReach = 0;
         string reason = "";
@@ -91,10 +91,12 @@ public static class DangerStars
             int s = av.Kab ? 3 : 2;
             if (s > best) { best = s; reason = av.Kab ? "Загроза КАБ над областю" : "Тактична авіація над областю"; }
         }
-        if (ballistic.on && best < 4)
+        // Знижена («поки чисто / без цілей»): ракет зараз немає, але загроза пуску діє — 2 ⭐.
+        if (ballistic.on && best < (ballisticLow ? 2 : 4))
         {
-            best = 4;
-            reason = "Загроза балістики" + (ballistic.from is { Length: > 0 } bf ? $" · район пуску: {bf}" : "");
+            best = ballisticLow ? 2 : 4;
+            reason = (ballisticLow ? "Загроза балістики (поки чисто)" : "Загроза балістики")
+                     + (ballistic.from is { Length: > 0 } bf ? $" · район пуску: {bf}" : "");
         }
         if (officialAlarm && best < 1) { best = 1; reason = "Повітряна тривога, цілей поруч не видно"; }
         var (level, advice) = Describe(best);
