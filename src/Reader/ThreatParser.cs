@@ -276,6 +276,8 @@ public static class ThreatParser
         // Але «16 Фонтана/Лиманка» — це зупинка в Одесі (16-та станція Великого Фонтану), а не 16 цілей.
         var mc = Regex.Match(line, @"^\s*(?:(?:і\s+)?ще\s+|\+\s*)?(\d+)(?!\d|[:.]\d|\s*(?:-?(?:а|та|ти)\s+)?(?:фонтан|станці|ст\.\s|км\b|хв|м(?!\p{L})|(?:січн|лют|берез|квіт|травн|черв|лип|серп|верес|жовт|листопад|груд)\p{L}*))\s*[хx×]?\s*(?=\S)", RegexOptions.IgnoreCase); // «Ще 2 балістики», «+3»; «1800м на Вербове» — висота; «27 листопада» — дата; «13:07 - Реактив на Козятин» — час (30.11: ×13)
         if (mc.Success) int.TryParse(mc.Groups[1].Value, out count);
+        // «5 бортів Ту-160», «2 літаки Су-34» — це літаки, а не 5 ракет.
+        if (mc.Success && Regex.IsMatch(line[(mc.Index + mc.Length)..], @"^(?:-?(?:ти|х)\s+)?(?:борт|літак|самол|ту-|су-|міг)", RegexOptions.IgnoreCase)) count = 1;
         // «З'явилися 2 бандеролі на Самар», «Павлоград, 4 бандеролі …» — число перед засобом усередині рядка.
         else if (Regex.Match(line, @"(?<![\p{L}\d\-])(\d{1,2})\s*[хx×]?\s+" + Slang.Weapon, RegexOptions.IgnoreCase) is { Success: true } mw)
             int.TryParse(mw.Groups[1].Value, out count);

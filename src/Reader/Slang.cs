@@ -195,6 +195,22 @@ public static class Slang
                                     || (BallThreatWord.IsMatch(text) && !BallLaunched.IsMatch(text)));
 
     /// Пост про балістику («балістика», «Іскандер», «швидкісна ціль», «КН-23»).
+    /// Стратегічна авіація далеко за кордоном: «Зліт 5 бортів Ту-160 з Українки», «Пуски Х-101 з бортів Ту-160»,
+    /// «борти на пускових рубежах у районі Вологди» — попередження за 1–2 год, а не ціль над Україною.
+    // 5.12: київський монітор будив місто («загроза по місту 🚀 балістика») на кожен такий пост,
+    // а «5 бортів Ту-160… крилаті ракети» ставало «Ракета ×5».
+    public static readonly Regex StrategicAviation = new(
+        @"(?<!\p{L})ту[-\s]?(?:160|95|22)|тушк|стратегічн\p{L}*\s+(?:авіац|бомбард)|стратегическ\p{L}*\s+(?:авиац|бомбард)|пусков\p{L}*\s+рубеж|рубеж\p{L}*\s+пуск|вологд|енгельс|оленя|українк|украинк",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// …але «Х-101 курсом на Київ», «над Черкащиною», «→ Умань» — уже ракета над Україною.
+    public static readonly Regex OverUkraine = new(
+        @"(?<!\p{L})(?:курс\p{L}*|напрям\p{L}*|повз|над|летить|залітають|залітає|підлітають\s+до\s+(?!пусков|рубеж))(?!\p{L})|→|(?:на|у|в)\s+(?:київ|києв|столиц)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // «курс на пускові рубежі», «взяли курс в бік аеродрому» — курс літака, а не ракети.
+    static readonly Regex PlaneCourse = new(@"(?:курс|напрям)\p{L}*\s+(?:\p{L}+\s+){0,4}?(?:пусков\p{L}*|рубеж\p{L}*|аеродром\p{L}*|посадк\p{L}*|українк\p{L}*)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    public static bool FarStrategic(string text) => StrategicAviation.IsMatch(text) && !OverUkraine.IsMatch(PlaneCourse.Replace(text, " "));
+
     public static bool BallisticMention(string? text) =>
         text is { Length: > 0 } && Regex.IsMatch(text, @"балісти|баллист|іскандер|искандер|кн-?23|(?:високо)?швидкісн\w*\s+ціл|скоростн\w*\s+цел", O);
 

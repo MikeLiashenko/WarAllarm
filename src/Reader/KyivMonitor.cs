@@ -127,6 +127,10 @@ public static class KyivMonitor
         if (BallisticAlert.Forecast.IsMatch(low) && !Regex.IsMatch(low, @"курс|летить|→|пуск(?!ов)|пуски|над\s+(?:києвом|містом)|заховайт|вибух"))
             return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
 
+        // Ту-160 злетіли / вийшли на рубежі / пустили Х-101 з району Вологди — до Києва ще 1–2 години: новина, не тривога.
+        if (Slang.FarStrategic(low) && !hide)
+            return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
+
         bool activeThreat = hide || ballistic || Regex.IsMatch(low,
             @"курс(?!ьк|к)|летить|проривається|підліт|тривог|уважно|шахед|шахід|бпла|дрон|каб|реактивн");
 
