@@ -478,7 +478,7 @@ public sealed class ThreatTracker
             // найближча точка з ворожого боку (кордон рф, окупована територія, море) трохи далі за межу,
             // і летить звідти до названого місця. РСЗВ — як і раніше, від лінії фронту.
             if (isNew && !approx && t.Kind == ThreatKind.Missile && !Rszv(t, ev)
-                && (LaunchSites.Resolve(ev.From) is { } mf ? (mf.lat, mf.lon) : EnemyEdge(pos)) is { } mStart
+                && (LaunchSites.Resolve(ev.From) is { } mf ? (mf.lat, mf.lon) : GroupStart(t, pos, now) ?? EnemyEdge(pos)) is { } mStart
                 && ThreatGeo.Km(mStart, pos) >= 3)
                 t.Approach = mStart;
             else if (!approx && ev.Kind is ThreatKind.Drone or ThreatKind.Missile or ThreatKind.Target
@@ -621,6 +621,27 @@ public sealed class ThreatTracker
         t.Kind == ThreatKind.Missile && t.MissileNamed && !t.Down && !t.Launch && t.Pos is not null
         && !(t.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase)
         && now - t.FirstSeen < TimeSpan.FromMinutes(15) && now - t.LastUpdate < TimeSpan.FromMinutes(5);
+
+    // Крилаті летять групою: «4-5 ракет в бік Білої Церкви» (5.12 08:23), коли група Х-101 уже над Черкащиною, —
+    // це та сама група, а не нові ракети з-за брянського кордону (мітка летіла 298 км з півночі; «Ціль на Київ» —
+    // теж). Нова ракета без «звідки» стартує з найближчої ракети, що вже летить (≤ 250 км, ближче за кордон).
+    static readonly Regex Hyper = new(@"циркон|кинджал|х-?22|х-?32|онікс|х-?47|балісти|іскандер|кн-?23", RegexOptions.IgnoreCase);
+    (double lat, double lon)? GroupStart(Threat t, (double lat, double lon) pos, DateTime now)
+    {
+        if (Hyper.IsMatch(t.Ammo ?? "")) return null;
+        (double lat, double lon)? best = null; double bestKm = 250;
+        foreach (var o in _active.Values)
+        {
+            if (ReferenceEquals(o, t) || o.Kind != ThreatKind.Missile || o.Launch || now - o.LastUpdate > TimeSpan.FromMinutes(12)
+                || (o.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase) || Hyper.IsMatch(o.Ammo ?? "")
+                || o.DrawPos(now) is not { } op) continue;
+            var km = ThreatGeo.Km(op, pos);
+            if (km < bestKm) { bestKm = km; best = op; } // ≤ 3 км — та сама група вже там: мітка без «прильоту з кордону»
+        }
+        if (best is null) return null;
+        // Кордон ближче, ніж група, — ракета, найпевніше, нова (з-за кордону).
+        return EnemyEdge(pos) is { } edge && ThreatGeo.Km(edge, pos) < bestKm ? null : best;
+    }
 
     static bool Rszv(Threat t, ThreatEvent ev) =>
         (t.Ammo ?? ev.Extra ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase);

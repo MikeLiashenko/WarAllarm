@@ -699,13 +699,13 @@ if (args.Length >= 2 && args[0].Equals("ballreplay", StringComparison.OrdinalIgn
             }
             else
             {
-                var gone = BallisticAlert.Cancel(scope, ppo, at);
+                var gone = BallisticAlert.Cancel(scope, ppo, at, text);
                 if (showPosts)
                     foreach (var cc in sims)
                     {
                         var mine = gone.Intersect(cc.Info.Oblasts).ToArray();
                         await SimPost(cc, ppo ? (mine.Length > 0 || scope.Intersect(cc.Info.Oblasts).Any() ? cc.EnemyPpoPost(mine.Length > 0, at) : null)
-                                              : mine.Length > 0 ? cc.BallisticClearPost() : null);
+                                              : mine.Length > 0 && !BallisticAlert.AnyIn(cc.Info.Oblasts, at) ? cc.BallisticClearPost() : null);
                     }
                 Console.WriteLine($"{at:HH:mm:ss} {(ppo ? "🛡" : "🟢")} {(gone.Length > 0 ? "ЗНЯТО " + BallisticAlert.Names(gone) : "(нічого не діяло)"),-48} @{ch}: {one}  [межі: {(scope.Length == 0 ? "усі" : string.Join(",", scope))}]");
             }
@@ -3513,7 +3513,7 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
     }
     // Відбій / вороже ППО: названі / свої області; «ППО в Курську» — загрози з Курська; загальне — усі.
     var cscope = BallisticAlert.CancelScope(cancelLocal ?? localCanon, text);
-    var gone = BallisticAlert.Cancel(cscope, ppo, now);
+    var gone = BallisticAlert.Cancel(cscope, ppo, now, text);
     if (gone.Length > 0)
     {
         Ui.Line(ConsoleColor.Green, $"{(ppo ? "🛡" : "🟢")} [{time}] {src} · {(ppo ? "працює вороже ППО" : "відбій")} — загрозу балістики знято: {BallisticAlert.Names(gone)}");
@@ -3545,7 +3545,9 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
         bool local = cscope.Intersect(cc.Info.Oblasts).Any();
         var mine = gone.Intersect(cc.Info.Oblasts).ToArray();
         var post = ppo ? (mine.Length > 0 || local ? cc.EnemyPpoPost(mine.Length > 0, now) : null)
-                       : mine.Length > 0 ? cc.BallisticClearPost() : null;
+                       // Відбій — лише коли в зоні каналу загрози вже ніде немає (5.12 03:47: зняли Черкащину, а
+                       // по Києву ще летіло — у канал Києва пішов «🟢 Відбій»).
+                       : mine.Length > 0 && !BallisticAlert.AnyIn(cc.Info.Oblasts, now) ? cc.BallisticClearPost() : null;
         if (post is not null) await cc.Post(post, null, silent: true);
     }
 }
@@ -3740,6 +3742,8 @@ static bool KhBallisticAlarm(KhEvent e) =>
 // Общая обработка события KharkivMonitor/KyivMonitor: пульс / тихо / тревога+push.
 async Task HandleKh(KhEvent e, string src, string time, string zone)
 {
+    // Під час загрози балістики «Ціль 🚀» / «На Київ» — балістика, а не «крилата».
+    e = KyivMonitor.InContext(e, BallisticAlert.AnyIn(zone == "Київ" ? new[] { "Kiev", "Kiev City" } : new[] { "Kharkiv" }, DateTime.Now));
     // 🏙 Міський канал цієї зони (Київ/Харків): короткий пост про подію. Зі звуком — лише
     // нова загроза місту (до події біля міста цілей не було) або загроза балістики.
     var city = CityOf(zone);

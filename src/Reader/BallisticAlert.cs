@@ -26,6 +26,9 @@ public static class BallisticAlert
     static readonly object Gate = new();
     static readonly Dictionary<string, Entry> Active = new();
     static readonly Dictionary<string, (DateTime at, bool ppo)> CancelledAt = new();
+    // Відбій, коли в області загроза вже не діяла: області → коли; «по всіх» (без областей) — окремо.
+    static readonly Dictionary<string, DateTime> LateClear = new();
+    static DateTime _allClear = DateTime.MinValue;
     // Після «працює вороже ППО» ті самі «Загроза балістики з Брянська» ще кілька хвилин доходять від повільніших
     // каналів (30.11 22:11: @nashe_ppo_monitoring повторив свій пост 22:07 рівно через 3 хв після ППО — друга
     // тривога в Київ). Нова тривога в цей час — лише коли прямо сказано, що знову/новий пуск.
@@ -92,16 +95,32 @@ public static class BallisticAlert
     /// Новина постфактум, а не пуск зараз (26.11 08:59: «🗞 У Києві внаслідок російської атаки балістичними
     /// ракетами постраждали 7 людей» вмикало «☄ Загроза балістики» по Києву).
     // «Восемь баллистических ракет несколько дней назад ударили по Дарницкой ТЭЦ» (30.11 18:26) — новина.
-    static readonly Regex AfterNews = new(@"^\W*🗞|(?:кілька|декілька|несколько|пару)\s+(?:днів|дней|тижнів|недель)\s+(?:тому|назад)|(?<!\p{L})(?:вдарил|ударил|влучил|поцілил)\p{L}*|внаслідок|в\s+результаті|постраждал|загинул|поранен|травмован|наслідк|зруйнован|пошкоджен"
+    static readonly Regex AfterNews = new(@"^\W*🗞|(?:кілька|декілька|несколько|пару)\s+(?:днів|дней|тижнів|недель)\s+(?:тому|назад)|(?<!\p{L})(?:вдарил|ударил|влучил|поцілил)\p{L}*|(?:було|сталос\p{L}*)\s+влучан|під\s+завал|внаслідок|в\s+результаті|постраждал|загинул|поранен|травмован|наслідк|зруйнован|пошкоджен"
         + @"|пострадал|погиб|ранен|последстви", O);
 
     static readonly Regex Chatty = new(@"добр\w*\s+(?:вечір|вечора|ранку|ранок|день|дня|ніч)|добраніч|на\s+добраніч|шановн|друзі|панство|нагада\w*\s+(?:за|про)\s+збір"
         + @"|(?:^|\s)збір|донат|дякую|дякуємо|підтримк|без\s+кота|бажаю|спокійної|тихої|добрый\s+вечер|друзья|спасибо", O);
 
+    // 5.12: «По балістиці очікуємо на відбій» (07:06, 07:29 @kyiv_airdef), «поки тиша. Уважно до відбою», «Наразі без
+    // фіксації швидкісних цілей» (05:16 @monitoring_kyiv, між ударами по Києву) знімали загрозу — це ще не відбій.
+    static readonly Regex NotYetClear = new(@"(?:очіку\p{L}*|чека\p{L}*|жд\p{L}*|до)\s+(?:на\s+)?(?:відбо|відбій|отбо)|без\s+фіксац", O);
+    // «Загроза застосування високошвидкісних цілей» (@UkraineAlarmSignal) — сповіщення однієї громади, і 1.12 та 5.12
+    // воно йшло за крилатими (Вільшани → Скороходове → Магдалинівка → Олександрія → Новий Буг → Умань → Біла Церква):
+    // ☄ «Загроза балістики» на всю Полтавщину/Черкащину/Київщину — хибна. Балістику й так пишуть монітори.
+    static readonly Regex OfficialFast = new(@"загроз\p{L}*\s+застосування\s+високошвидкісн", O);
+    // «Скоро буде балістична загроза» (02:04 @PoltavaRanger), «на тревогу по баллистике реагируем» (02:06),
+    // «по балістиці вікно максимум година» (06:36 @Northern_Sich_ukr) — розмова/прогноз, а не загроза зараз.
+    static readonly Regex Chatter = new(@"скоро\s+(?:\p{L}+\s+)?(?:буде|будет)|реагу\p{L}*|реагир\p{L}*|без\s+прям\p{L}*|нікуди\s+(?:\p{L}+\s+)?не\s+дінеться|не\s+розслабля|через\s+(?:декілька|кілька|пару)\s+годин|(?<!\p{L})вікно(?!\p{L})|окно\s+(?:по|на)|якщо\s+(?:\p{L}+\s+){0,2}?(?:буде|запуст)|если\s+(?:\p{L}+\s+){0,2}?(?:будет|запуст)", O);
+    /// Ракета вже летить («Ще балістика на Київ», «спуск балістики», «курсом на») — це не перепост загрози після
+    /// відбою, а новий пуск: тиша після відбою його не глушить (5.12 03:47: «відбій» серед другого залпу по Києву).
+    static readonly Regex Flying = new(@"(?:балісти|баллист)\p{L}*\s+(?:\p{L}+\s+)?(?:на|в\s+напрямку|курсом)\s+\p{Lu}|спуск|курсом\s+на|ще\s+(?:\d+\s*х?\s+)?(?:балісти|баллист)|(?:ещё|еще)\s+(?:\d+\s*х?\s+)?баллист", O);
+
     public static Kind Classify(string text)
     {
         if (Slang.EnemyPpo(text)) return Kind.EnemyPpo;
         if (!Slang.BallisticMention(text)) return Kind.None;
+        if (OfficialFast.IsMatch(text) && !Regex.IsMatch(text, @"балісти|баллист|іскандер|искандер|кн-?23", O)) return Kind.None;
+        if (NotYetClear.IsMatch(text)) return Kind.None;
         if (PpoOfBallistic.IsMatch(text) && text.Length <= 220 && !text.Contains('?')) return Kind.EnemyPpo;
         // «Загроза зберігається. Локаційно всюди чисто по балістиці» (26.11) — не відбій і не нова загроза:
         // що діє — хай діє, нового не вмикаємо.
@@ -115,7 +134,8 @@ public static class BallisticAlert
         // ховаємся» (25.11 22:51, одразу після удару) — живе: дивимось лише перший абзац.
         var head = text.Replace("\r", "").Split("\n\n")[0];
         if (Regex.IsMatch(head, @"на\s+(?:всю\s+)?ніч(?!\p{L})", O)) return Kind.None;
-        return text.Length <= 400 && Slang.BallisticThreat(text) && !NotLive.IsMatch(text) && !Forecast.IsMatch(text) && !AfterNews.IsMatch(text) ? Kind.Threat : Kind.None;
+        return text.Length <= 400 && Slang.BallisticThreat(text) && !NotLive.IsMatch(text) && !Forecast.IsMatch(text) && !AfterNews.IsMatch(text)
+               && !Chatter.IsMatch(text) ? Kind.Threat : Kind.None;
     }
 
     /// Район пуску з поста («з Таганрогу», «з району Брянської області»).
@@ -231,7 +251,8 @@ public static class BallisticAlert
     /// Нова/повторна загроза → області, де вона щойно ПОЧАЛАСЬ (для постів і сповіщень).
     public static string[] Raise(IReadOnlyCollection<string> oblasts, string? from, string source, DateTime now, string? text = null)
     {
-        bool renewed = text is not null && Renewed.IsMatch(text);
+        bool flying = text is not null && Flying.IsMatch(text);
+        bool renewed = flying || text is not null && Renewed.IsMatch(text);
         DateTime? mine = null;
         lock (Gate) { if (SourceRaised.TryGetValue(source, out var sr) && now - sr < SelfRepost) mine = sr; SourceRaised[source] = now; }
         var fresh = new List<string>();
@@ -241,7 +262,8 @@ public static class BallisticAlert
             foreach (var o in oblasts)
             {
                 if (Active.TryGetValue(o, out var e)) Active[o] = e with { Last = now, From = from ?? e.From };
-                else if (CancelledAt.TryGetValue(o, out var c) && (now - c.at < Quiet || !renewed && (c.ppo && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
+                else if (!flying && !renewed && now - LateClearAt(o) < Quiet) continue; // перепост загрози, що вже згасла
+                else if (!flying && CancelledAt.TryGetValue(o, out var c) && (now - c.at < Quiet || !renewed && (c.ppo && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
                 else { Active[o] = new Entry(now, now, from, source); fresh.Add(o); }
             }
             if (fresh.Count > 0) _ppoOblasts = _ppoOblasts.Except(fresh).ToArray();
@@ -249,18 +271,38 @@ public static class BallisticAlert
         return fresh.ToArray();
     }
 
-    /// Відбій / вороже ППО → області, де загрозу ЗНЯЛИ. [oblasts] порожній — усі.
-    public static string[] Cancel(IReadOnlyCollection<string> oblasts, bool enemyPpo, DateTime now)
+    /// «Відбій загрози» / «відбій по балістиці» / «загрозу знято» — відбій. А «по балістиці чисто», «поки все» —
+    /// лише «зараз нічого не летить»: між ракетами залпу так пишуть щохвилини.
+    static readonly Regex HardClear = new(@"відбій|отбой|знят|скасован|минул", O);
+    /// «Чисто по балістиці» знімає загрозу, лише коли [SoftQuiet] не було нових постів про неї / ракет.
+    // 5.12 03:47:23: один «Чисто по балістиці» (@UkraineRadar_24_7) через 20 с після «Ще 4х балістики курсом на Київ»
+    // зняв загрозу з восьми областей — і в канал Києва пішов «🟢 Відбій» посеред другого залпу.
+    static readonly TimeSpan SoftQuiet = TimeSpan.FromMinutes(5);
+
+    /// Відбій / вороже ППО → області, де загрозу ЗНЯЛИ. [oblasts] порожній — усі. [text] — сам пост (м'який відбій).
+    public static string[] Cancel(IReadOnlyCollection<string> oblasts, bool enemyPpo, DateTime now, string? text = null)
     {
+        bool soft = !enemyPpo && text is not null && !HardClear.IsMatch(text);
         lock (Gate)
         {
             Expire(now);
-            var gone = Active.Keys.Where(k => oblasts.Count == 0 || oblasts.Contains(k)).ToArray();
+            var gone = Active.Where(kv => (oblasts.Count == 0 || oblasts.Contains(kv.Key)) && (!soft || now - kv.Value.Last >= SoftQuiet))
+                .Select(kv => kv.Key).ToArray();
             foreach (var k in gone) { Active.Remove(k); CancelledAt[k] = (now, enemyPpo); }
+            // Відбій, коли загроза вже згасла за тайм-аутом (5.12 04:40 — офіційний відбій, а о 04:41 @monitor_ukr
+            // перепостив «Загрозу балістики з Брянська» → нова ☄ тривога): тиша після відбою — і для неактивних.
+            // Лише проти перепостів старої загрози: «Знову/Повторно загроза» одразу після відбою — справжня (4.12 21:54).
+            if (!soft)
+            {
+                if (oblasts.Count == 0) _allClear = now;
+                else foreach (var o in oblasts) if (!gone.Contains(o)) LateClear[o] = now;
+            }
             if (enemyPpo && gone.Length > 0) { _ppoAt = now; _ppoOblasts = _ppoOblasts.Union(gone).ToArray(); }
             return gone;
         }
     }
+
+    static DateTime LateClearAt(string o) => LateClear.TryGetValue(o, out var t) && t > _allClear ? t : _allClear;
 
     static void Expire(DateTime now)
     {

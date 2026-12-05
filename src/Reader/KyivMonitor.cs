@@ -65,7 +65,37 @@ public static class KyivMonitor
         ("чернігівщин", GeoRole.Far, "Чернігівщина"), ("черкащин", GeoRole.Far, "Черкащина"),
         ("житомирщин", GeoRole.Far, "Житомирщина"),   ("сумщин", GeoRole.Far, "Сумщина"),
         ("полтавщин", GeoRole.Far, "Полтавщина"),     ("ростов", GeoRole.Far, "Ростов"),
+        // 5.12 08:30: «Крилаті і Циркони атакують Канів», «Канів під масованим ударом» — будили весь Київ.
+        ("канів", GeoRole.Far, "Канів"),   ("канев", GeoRole.Far, "Канів"),   ("черкас", GeoRole.Far, "Черкаси"),
+        ("золотонош", GeoRole.Far, "Золотоноша"), ("умань", GeoRole.Far, "Умань"), ("уман", GeoRole.Far, "Умань"),
+        ("сміл", GeoRole.Far, "Сміла"),    ("звенигородк", GeoRole.Far, "Звенигородка"), ("корсун", GeoRole.Far, "Корсунь-Шевченківський"),
+        ("чернігів", GeoRole.Far, "Чернігів"), ("житомир", GeoRole.Far, "Житомир"), ("полтав", GeoRole.Far, "Полтава"),
+        ("ніжин", GeoRole.Far, "Ніжин"),   ("прилук", GeoRole.Far, "Прилуки"),
     };
+
+    // Пригород далі ~35 км: ракета/балістика туди — це не «весь Київ» (5.12 08:28 «Циркон на Переяслав/Канів»).
+    static readonly HashSet<string> FarSuburb = new() { "Фастів", "Обухів", "Переяслав", "Узин", "Біла Церква", "Яготин", "Васильків" };
+
+    // Явно «нам без загроз» / ракет уже немає / «буде відбій» (5.12 08:33–08:47: «У нас наразі все спокійно»,
+    // «Крилаті атакують Канів… Нам наразі без загроз», «Ракет в повітрі більше немає, очікуємо на відбої»,
+    // «По ракетам все, буде відбій» — ставили «загроза по місту 🚀»).
+    static readonly Regex NoThreatHere = new(
+        @"нам\s+(?:\p{L}+\s+){0,2}?без\s+загроз|у\s+нас\s+(?:\p{L}+\s+){0,2}?(?:спокійно|тихо|чисто)|по\s+нам\s+(?:\p{L}+\s+)?без"
+        + @"|ракет\p{L}*\s+(?:в|у)\s+повітрі\s+(?:більше\s+)?(?:немає|нема)|по\s+ракет\p{L}*\s+(?:все|усе)(?!\p{L})"
+        + @"|(?:буде|очікуємо\s+на|чекаємо\s+на|чекаємо|очікуємо)\s+відбо?\p{L}*",
+        RegexOptions.IgnoreCase);
+
+    /// «Ціль 🚀», «На Київ», «4 цілі» під час загрози балістики — це балістика, а не «крилата»
+    /// (5.12 03:43: так позначились ракети з Брянська по Києву).
+    public static KhEvent InContext(KhEvent e, bool ballisticThreat)
+    {
+        if (!ballisticThreat || e.Signal != KhSignal.Threat) return e;
+        var low = e.Raw.ToLowerInvariant();
+        if (Regex.IsMatch(low, @"крилат|(?<!\p{L})кр(?!\p{L})|х-?\d{2,3}|калібр|бпла|шахед|реактивн|каб|дрон")) return e;
+        if (e.Kind is ThreatKind.Missile or ThreatKind.Target)
+            return e with { Kind = ThreatKind.Ballistic, Extra = "балістика", Tier = e.Places.Count == 0 ? KhTier.CityWide : e.Tier };
+        return e;
+    }
 
     public static KhEvent Analyze(string post)
     {
@@ -86,6 +116,11 @@ public static class KyivMonitor
             @"відбій|чисто|чиста|чисте|не фіксу|без фіксац|немає загроз|неактивн|нічого не лет|повертаємось до");
         if (strongClear && !ballistic)
             return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
+        // «Залишилося 5 ракет з 25», «Курськ.» (район пуску) — підрахунок / звідки, а не ціль на місто.
+        if (Regex.IsMatch(low, @"залишил\p{L}*\s+\d+\s+(?:ракет|ціл)|^\W*(?:курськ|брянськ|бєлгород|орел|таганрог)\W*$"))
+            return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
+        if (NoThreatHere.IsMatch(low) && !hide)
+            return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
 
         // Прогноз, а не ціль: «Є інформація про можливий російський ракетний удар вранці по Києву — Зеленський»
         // (1.12 08:40) — ракети на Київ ще немає; пуски й курс — окремими постами.
@@ -93,7 +128,7 @@ public static class KyivMonitor
             return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
 
         bool activeThreat = hide || ballistic || Regex.IsMatch(low,
-            @"курс|летить|проривається|підліт|тривог|уважно|шахед|шахід|бпла|дрон|каб|реактивн");
+            @"курс(?!ьк|к)|летить|проривається|підліт|тривог|уважно|шахед|шахід|бпла|дрон|каб|реактивн");
 
         // Слабый отбой («мінус», «збили», «дорозвідка») — только если нет активной угрозы.
         if (!activeThreat && Regex.IsMatch(low, @"\bм[іи]нус\b|збили|сбили|побили|дорозвід"))
@@ -118,8 +153,14 @@ public static class KyivMonitor
 
         bool cityKey = hide || Regex.IsMatch(low, @"\bкиїв|столиц|над містом");
 
+        // «Повз нашу область на Черкащину» — транзит, не по місту.
+        if (Regex.IsMatch(low, @"повз\s+(?:нашу\s+область|київщин|область)")) cityKey = false;
+        // Ракета/балістика: на весь Київ — якщо місце не назване, назване в місті чи в близькому пригороді.
+        // Лише далекі місця (Канів, Черкащина, Переяслав) — не будимо місто.
+        bool onlyFar = places.Count > 0 && places.All(p => p.tier == KhTier.FarOblast || FarSuburb.Contains(p.name));
+        if (Regex.IsMatch(low, @"повз\s+(?:нашу\s+область|київщин|область)") && places.Count == 0) { places.Add(("Київщина (транзит)", KhTier.FarOblast)); onlyFar = true; }
         KhTier tierAll =
-            cityKey || ballistic || places.Any(p => p.tier == KhTier.CityWide) ? KhTier.CityWide :
+            cityKey || (ballistic && !onlyFar) || places.Any(p => p.tier == KhTier.CityWide) ? KhTier.CityWide :
             places.Any(p => p.tier == KhTier.Suburb) ? KhTier.Suburb :
             places.Any(p => p.tier == KhTier.FarOblast) ? KhTier.FarOblast :
             KhTier.CityWide; // угроза без места на киевском канале — на всякий по городу
