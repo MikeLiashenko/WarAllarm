@@ -1,5 +1,14 @@
 # Трейлер WarAlarm (реліз 06.12.2026)
 
+## «Midnight Perimeter» — 1920×1080, 3:00, у долю (120 BPM, перша доля 0.03 с)
+
+Сторінка перегляду: `site/trailer.html` → https://mikeliashenko.github.io/WarAllarm/site/trailer.html (відео — `site/trailer/WarAlarm_trailer.mp4`).
+Структура треку (долі): інтро 0–32 · дроп 32 · B 64–92 · пауза 92–96 · кульмінація 96–160 · брейкдаун 160–192 · дроп 192 · B2 224–252 · пауза 252–256 · кульмінація 256–320 · фінал 320+.
+1. `node liveshots_mp.js <тека>` — 11 кадрів живої карти (уся країна, регіони, 3D) → `<тека>/shots/…`. Знімати, коли на карті є цілі.
+2. У теку: `trailer_mp.html`, `icon.png` (= `app/assets/icon/waralarm_1024.png`). Екрани застосунку беруться з `design/play/screenshots/`.
+3. `node render_mp.js <тека> preview` — ключові кадри; `full <from> <to>` — кадри `outm/f00000.jpg` (5406 шт., можна кількома процесами паралельно).
+4. `ffmpeg -framerate 30 -i outm/f%05d.jpg -i Midnight_Perimeter.mp3 -c:v libx264 -preset slow -crf 21 -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 192k -shortest WarAlarm_trailer.mp4`
+
 ## Google Play — «WarAlarm · Розумна тривога», 1920×1080, 65 с
 
 Справжня жива карта (не демо), різні кадри: уся Україна, Дніпропетровщина, північ, Харківщина, 3D.

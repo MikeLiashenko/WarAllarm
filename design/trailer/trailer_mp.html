@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8">
+<!-- WarAlarm · трейлер під «Midnight Perimeter» (3:00, 120 BPM, перша доля 0.03 с). Усі часи — у долях (1 доля = 0.5 с). -->
+<style>
+  @font-face{font-family:R;font-weight:400;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Regular.ttf')}
+  @font-face{font-family:R;font-weight:500;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Medium.ttf')}
+  @font-face{font-family:R;font-weight:700;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Bold.ttf')}
+  @font-face{font-family:R;font-weight:900;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Black.ttf')}
+  :root{--bg:#05070B;--ink:#ECF0F5;--mut:#9AA5B4;--blue:#4C93FF;--yel:#FFD400;--red:#FF4D4D;--green:#3DDC84;--card:#11161D;--line:#232C38;--kab:#B57BFF}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:960px;height:540px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:R,"Segoe UI Emoji","Noto Color Emoji",sans-serif}
+  #stage{position:absolute;inset:0;transform-origin:50% 50%}
+  canvas{position:absolute;left:0;top:0;width:960px;height:540px}
+  #maplayer{position:absolute;inset:0;overflow:hidden;opacity:0}
+  #mapimg{position:absolute;left:0;top:0;width:960px;height:540px;transform-origin:50% 50%}
+  #mapshade{position:absolute;inset:0}
+  .it{position:absolute;opacity:0;visibility:hidden}
+  .abs{left:0;right:0}
+  .c{text-align:center}
+  .k{font-weight:900;letter-spacing:-.8px}
+  .y{color:var(--yel)} .r{color:var(--red)} .b{color:var(--blue)} .g{color:var(--green)} .m{color:var(--mut)}
+  .eb{font-size:12px;font-weight:700;letter-spacing:4px;text-transform:uppercase;color:var(--blue)}
+  .col{left:64px;width:390px}
+  .cap{font-weight:900;font-size:40px;line-height:1.08;letter-spacing:-.8px}
+  .sub{font-size:16px;line-height:1.45;color:#C4CCD7;font-weight:500}
+  .chip{background:rgba(17,22,29,.92);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:700}
+  .bubble{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 18px;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  .bubble .h{font-weight:900;font-size:18px}
+  .bubble .l{font-size:15px;margin-top:6px;color:#D7DEE7;line-height:1.35}
+  .btns{display:flex;gap:8px;margin-top:12px}
+  .btns div{flex:1;background:#1B2430;border-radius:10px;padding:8px 6px;text-align:center;font-weight:700;font-size:13px;color:#BFD6FF}
+  .tile{height:70px;background:rgba(17,22,29,.95);border:1px solid var(--line);border-radius:16px;display:flex;align-items:center;gap:14px;padding:0 18px;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+  .tile .i{font-size:28px;width:36px;text-align:center}
+  .tile .t{font-weight:900;font-size:18px}
+  .tile .s{font-size:13px;color:var(--mut);margin-top:2px}
+  .notif{left:520px;width:390px;background:rgba(28,33,42,.96);border:1px solid #2C3644;border-radius:16px;padding:12px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+  .notif .ic{width:38px;height:38px;border-radius:10px;flex:none;background:url(icon.png) center/cover}
+  .notif .a{font-size:12px;color:var(--mut)} .notif .bb{font-weight:800;font-size:15px;margin-top:2px} .notif .d{font-size:13px;color:#C4CCD7;margin-top:2px}
+  /* пристрої */
+  .dev{position:absolute;transform-style:preserve-3d}
+  .phone{width:236px;height:407px;border-radius:34px;background:#0A0D12;padding:8px;box-shadow:0 30px 80px rgba(0,0,0,.75),0 0 0 1.5px #2A3340}
+  .tab{width:472px;height:276px;border-radius:20px;background:#0A0D12;padding:12px;box-shadow:0 30px 80px rgba(0,0,0,.75),0 0 0 1.5px #2A3340}
+  .lap{width:600px}
+  .lap .scrn{width:600px;height:348px;border-radius:14px 14px 4px 4px;background:#0A0D12;padding:12px;box-shadow:0 0 0 1.5px #2A3340}
+  .lap .base{width:700px;height:16px;margin-left:-50px;border-radius:2px 2px 14px 14px;background:linear-gradient(180deg,#3A4452,#1A1F27);box-shadow:0 30px 70px rgba(0,0,0,.8)}
+  .scr{position:relative;width:100%;height:100%;overflow:hidden;background:#000}
+  .phone .scr{border-radius:27px} .tab .scr{border-radius:9px} .lap .scr{border-radius:4px}
+  .scr img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+  .glare{position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,0) 35%,rgba(255,255,255,.10) 45%,rgba(255,255,255,0) 55%);background-size:300% 100%}
+  .notch{position:absolute;left:50%;top:14px;width:70px;height:18px;margin-left:-35px;border-radius:10px;background:#000;z-index:2}
+  /* HUD */
+  #hud{position:absolute;inset:0;opacity:0}
+  .br{position:absolute;width:34px;height:34px;border-color:rgba(236,240,245,.75);border-style:solid}
+  #live{position:absolute;left:44px;top:34px;font-size:12px;font-weight:900;letter-spacing:3px;color:#FF5A5A}
+  #cutlbl{position:absolute;left:44px;bottom:36px;font-size:34px;font-weight:900;letter-spacing:1px}
+  #cutsub{position:absolute;left:46px;bottom:22px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--mut)}
+  #stamp{position:absolute;right:44px;top:34px;font-size:11px;font-weight:700;letter-spacing:3px;color:var(--mut)}
+  #bars div{position:absolute;left:0;right:0;height:0;background:#000}
+  #vign{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.62) 100%)}
+  #scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 1px,rgba(0,0,0,0) 1px 3px)}
+  #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+  #red{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(255,40,40,.0) 30%,rgba(255,30,30,.55) 100%)}
+  .stage{position:absolute;top:262px;width:92px;text-align:center;font-size:13px;font-weight:700;color:#5B6676}
+  .stage .dot{width:16px;height:16px;border-radius:50%;margin:0 auto 10px;background:#232C38;border:2px solid #39465A}
+  #mont{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  #montI{font-size:76px;line-height:1} #montW{font-weight:900;font-size:62px;letter-spacing:-1px;margin-top:14px;text-shadow:0 6px 30px rgba(0,0,0,.8)}
+  #montN{position:absolute;bottom:38px;left:0;right:0;text-align:center;font-size:13px;letter-spacing:5px;color:#8792A6;font-weight:700}
+  .stat{left:0;right:0;text-align:center;top:150px}
+  .stat .n{font-weight:900;font-size:150px;letter-spacing:-5px;line-height:1;text-shadow:0 10px 60px rgba(0,0,0,.8)}
+  .stat .w{font-weight:900;font-size:26px;letter-spacing:2px;text-transform:uppercase;margin-top:10px;text-shadow:0 4px 24px rgba(0,0,0,.9)}
+  .plat{width:380px}
+  .alarm{position:absolute;inset:0;background:linear-gradient(180deg,#5A0D12,#1A0507);display:flex;flex-direction:column;align-items:center;padding-top:60px;text-align:center}
+</style></head><body>
+<div id="stage">
+<canvas id="bgc" width="1920" height="1080"></canvas>
+<div id="maplayer"><img id="mapimg"><div id="mapshade"></div></div>
+<canvas id="fxc" width="1920" height="1080"></canvas>
+
+<!-- HUD для нарізок живої карти -->
+<div id="hud">
+  <div class="br" style="left:24px;top:22px;border-width:2px 0 0 2px"></div><div class="br" style="right:24px;top:22px;border-width:2px 2px 0 0"></div>
+  <div class="br" style="left:24px;bottom:22px;border-width:0 0 2px 2px"></div><div class="br" style="right:24px;bottom:22px;border-width:0 2px 2px 0"></div>
+  <div id="live">● НАЖИВО</div><div id="stamp">ЖИВА КАРТА WARALARM · 06.12.2026</div>
+  <div id="cutlbl"></div><div id="cutsub"></div>
+</div>
+
+<!-- ============ ІНТРО 0–32 ============ -->
+<div class="it abs c eb" data-in="2" data-out="11" data-fx="fade" data-d="2" style="top:150px;color:#8792A6;letter-spacing:8px">НІЧ · 02:14 · УКРАЇНА</div>
+<div class="it abs c k" data-in="4" data-out="11.5" data-fx="blur" data-d="2" style="top:210px;font-size:64px">Місто спить.</div>
+<div class="it abs c k r" data-in="12" data-out="19.5" data-fx="blur" data-d="1.5" style="top:210px;font-size:64px">Небо — ні.</div>
+<div class="it k r" data-in="20" data-out="27.6" data-fx="glitch" style="left:70px;top:230px;font-size:46px;letter-spacing:2px">ШАХЕДИ</div>
+<div class="it k y" data-in="22" data-out="27.6" data-fx="glitch" style="left:290px;top:230px;font-size:46px;letter-spacing:2px">РАКЕТИ</div>
+<div class="it k r" data-in="24" data-out="27.6" data-fx="glitch" style="left:490px;top:230px;font-size:46px;letter-spacing:2px">БАЛІСТИКА</div>
+<div class="it k" data-in="26" data-out="27.6" data-fx="glitch" style="left:770px;top:230px;font-size:46px;letter-spacing:2px;color:var(--kab)">КАБ</div>
+<div class="it abs c" data-in="28" data-out="31.7" data-fx="type" data-d="2" style="top:240px;font-size:30px;font-weight:700">Що летить саме до тебе?</div>
+
+<!-- ============ ДРОП 32–40 · логотип ============ -->
+<img class="it" src="icon.png" data-in="32" data-out="39.6" data-fx="slam" data-d=".7" style="left:395px;top:70px;width:170px;height:170px;filter:drop-shadow(0 0 40px rgba(76,147,255,.5))">
+<div class="it abs c k" data-in="33" data-out="39.6" data-fx="slam" data-d=".7" style="top:262px;font-size:96px;letter-spacing:-3px">WarAlarm</div>
+<div class="it abs c k y" data-in="35" data-out="39.6" data-fx="up" style="top:386px;font-size:20px;letter-spacing:12px">РОЗУМНА ТРИВОГА</div>
+
+<!-- 40–64 · підписи над нарізкою -->
+<div class="it abs c k" data-in="40" data-out="47.6" data-fx="slam" data-d=".6" style="top:224px;font-size:52px;text-shadow:0 6px 40px rgba(0,0,0,.95)">СПРАВЖНЯ КАРТА. <span class="y">НЕ ДЕМО.</span></div>
+<div class="it abs c k" data-in="48" data-out="55.6" data-fx="slam" data-d=".6" style="top:224px;font-size:52px;text-shadow:0 6px 40px rgba(0,0,0,.95)">ЩОСЕКУНДИ. <span class="b">80+ КАНАЛІВ.</span></div>
+<div class="it abs c k" data-in="56" data-out="63.6" data-fx="slam" data-d=".6" style="top:224px;font-size:52px;text-shadow:0 6px 40px rgba(0,0,0,.95)">ВІД КИЄВА ДО ХАРКОВА — <span class="y">У 3D.</span></div>
+
+<!-- ============ B 64–92 · три функції ============ -->
+<div class="it col" data-in="64" data-out="71.6" data-fx="left" style="top:120px"><div class="eb">01 · Жива карта</div><div class="cap" style="margin-top:12px">Усі цілі —<br>на одній карті</div>
+  <div class="sub" style="margin-top:16px;width:360px">Монітори, офіційні тривоги, пуски — зведені, перевірені двома джерелами й показані наживо.</div></div>
+<div class="it chip" data-in="66" data-out="71.6" data-fx="pop" data-d=".6" style="left:64px;top:366px">🛵 шахеди</div>
+<div class="it chip" data-in="66.5" data-out="71.6" data-fx="pop" data-d=".6" style="left:176px;top:366px">🚀 ракети</div>
+<div class="it chip" data-in="67" data-out="71.6" data-fx="pop" data-d=".6" style="left:282px;top:366px">☄️ балістика</div>
+<div class="it chip" data-in="67.5" data-out="71.6" data-fx="pop" data-d=".6" style="left:64px;top:410px">💣 КАБ</div>
+<div class="it chip" data-in="68" data-out="71.6" data-fx="pop" data-d=".6" style="left:150px;top:410px">🪖 FPV</div>
+<div class="it chip" data-in="68.5" data-out="71.6" data-fx="pop" data-d=".6" style="left:236px;top:410px">✈️ авіація</div>
+
+<div class="it col" data-in="72" data-out="81.6" data-fx="left" style="top:96px"><div class="eb">02 · Твій радіус</div><div class="cap" style="margin-top:12px">Тривога — лише коли ціль <span class="y">біля тебе</span></div>
+  <div class="sub" style="margin-top:16px;width:360px">Радіус обираєш сам. Ціль далеко — телефон мовчить.</div></div>
+<div class="it" data-in="72" data-out="81.6" data-fx="fade" style="left:0;top:0;width:960px;height:540px">
+  <svg width="960" height="540">
+    <circle cx="700" cy="280" r="215" fill="none" stroke="#1B2430"/><circle cx="700" cy="280" r="110" fill="none" stroke="#1B2430"/>
+    <circle id="ring" cx="700" cy="280" r="160" fill="rgba(76,147,255,.06)" stroke="#4C93FF" stroke-width="2.5" stroke-dasharray="7 6"/>
+    <text id="ringT" x="700" y="108" text-anchor="middle" font-size="15" font-weight="800" fill="#4C93FF">25 км</text>
+    <circle cx="700" cy="280" r="7" fill="#FFD400"/><text x="700" y="310" text-anchor="middle" font-size="15" font-weight="800" fill="#ECF0F5">🏠 Дім</text>
+    <g id="tgt"><circle r="16" fill="rgba(255,154,61,.22)"/><text y="7" text-anchor="middle" font-size="22">🛵</text></g>
+  </svg></div>
+<div class="it bubble" data-in="78" data-out="81.6" data-fx="up" style="left:64px;top:330px;width:390px;border-color:rgba(255,77,77,.6)">
+  <div class="h">🔴 ТРИВОГА поруч</div><div class="l">🛵 Шахед за <b>12 км</b> · підліт ~4 хв</div>
+  <div class="l" style="color:#fff"><b>➤ В укриття!</b> Подалі від вікон.</div></div>
+
+<div class="it col" data-in="82" data-out="91.6" data-fx="left" style="top:130px"><div class="eb">03 · Небезпека надворі</div><div class="cap" style="margin-top:12px">Можна гуляти —<br>чи вже в укриття?</div>
+  <div class="sub" style="margin-top:16px;width:360px">Від 0 до 5 зірок: що летить, як близько й як швидко — в одній оцінці.</div></div>
+<div class="it" data-in="82" data-out="91.6" data-fx="fade" style="left:500px;top:150px;width:400px;height:240px">
+  <div id="stars" style="text-align:center;font-size:70px;letter-spacing:6px;color:var(--yel)"></div>
+  <div id="starsT" class="k" style="text-align:center;font-size:30px;margin-top:10px"></div>
+  <div id="starsA" style="text-align:center;font-size:16px;color:#C4CCD7;margin-top:10px"></div></div>
+
+<!-- 92–96 · пауза -->
+<div class="it abs c k" data-in="92" data-out="95.7" data-fx="blur" style="top:200px;font-size:48px">А тепер —</div>
+<div class="it abs c k y" data-in="94" data-out="95.7" data-fx="slam" data-d=".5" style="top:268px;font-size:48px">у твоїй кишені.</div>
+
+<!-- ============ C 96–160 · застосунок ============ -->
+<div class="it col" data-in="96.5" data-out="111.6" data-fx="left" style="top:140px"><div class="eb">Застосунок · Android · Windows</div>
+  <div class="cap" style="margin-top:12px;font-size:46px">Уся ситуація —<br>одним <span class="y">поглядом</span></div>
+  <div class="sub" style="margin-top:16px;width:340px">Зараз, карта, твої місця, аналітика, підсумки ночі.</div></div>
+<div id="duo" style="position:absolute;inset:0;perspective:1100px;opacity:0">
+  <div class="dev phone" id="phB" style="left:690px;top:84px"><div class="scr"></div><div class="notch"></div><div class="glare"></div></div>
+  <div class="dev phone" id="phA" style="left:520px;top:62px"><div class="scr"></div><div class="notch"></div><div class="glare"></div></div>
+</div>
+
+<div id="trio" style="position:absolute;inset:0;perspective:1200px;opacity:0">
+  <div class="dev tab" id="tb" style="left:22px;top:168px"><div class="scr"></div><div class="glare"></div></div>
+  <div class="dev lap" id="lp" style="left:180px;top:96px"><div class="scrn"><div class="scr"></div><div class="glare"></div></div><div class="base"></div></div>
+  <div class="dev phone" id="ph3" style="left:700px;top:116px;width:200px;height:345px;border-radius:30px;padding:7px"><div class="scr" style="border-radius:24px"></div><div class="glare"></div></div>
+</div>
+<div class="it k" data-in="112" data-out="127.6" data-fx="slam" data-d=".6" style="left:120px;top:30px;font-size:40px">Телефон.</div>
+<div class="it k" data-in="114" data-out="127.6" data-fx="slam" data-d=".6" style="left:360px;top:30px;font-size:40px">Планшет.</div>
+<div class="it k y" data-in="116" data-out="127.6" data-fx="slam" data-d=".6" style="left:590px;top:30px;font-size:40px">Комп'ютер.</div>
+
+<div id="wall" style="position:absolute;inset:0;perspective:900px;opacity:0"><div id="wallp" style="position:absolute;left:19px;top:70px;width:922px;height:400px;transform-style:preserve-3d"></div></div>
+<div class="it abs c k" data-in="130" data-out="139.6" data-fx="up" style="top:470px;font-size:30px;text-shadow:0 4px 30px #000">Кожна тривога — <span class="y">в історії й аналітиці</span></div>
+
+<div class="it col" data-in="144" data-out="151.6" data-fx="left" style="top:120px"><div class="eb">ШІ-аналіз</div><div class="cap" style="margin-top:12px">ШІ пояснює,<br>що відбувається</div>
+  </div>
+<div class="it sub" data-in="145.5" data-out="151.6" data-fx="type" data-d="3" style="left:64px;top:240px;width:340px">Питай простими словами — і отримуй відповідь за секунди.</div>
+<div id="aiw" style="position:absolute;inset:0;perspective:1100px;opacity:0">
+  <div class="dev lap" id="lpai" style="left:440px;top:100px;transform:scale(.78);transform-origin:0 0"><div class="scrn"><div class="scr"><img src="file:///C:/Work/WarAlarm/design/play/screenshots/chromebook/04_shi.png" style="opacity:1"></div><div class="glare"></div></div><div class="base"></div></div>
+</div>
+
+<div id="alw" style="position:absolute;inset:0;perspective:1100px;opacity:0">
+  <div class="dev phone" id="phAl" style="left:362px;top:62px"><div class="scr"><div class="alarm">
+    <div style="font-size:44px">🚨</div><div class="k" style="font-size:34px;margin-top:8px;color:#FF8080">ТРИВОГА</div><div style="font-size:15px;font-weight:700;margin-top:2px">поруч — твій район</div>
+    <div style="margin-top:26px;font-size:17px;font-weight:700">🛵 Шахед за <span id="alKm">12</span> км</div><div style="font-size:14px;color:#FFC4C4;margin-top:4px">підліт ~4 хв · ⭐ 4/5</div>
+    <div style="margin-top:22px;font-size:15px;font-weight:800">➤ В укриття. Подалі від вікон.</div>
+    <div style="margin-top:34px;width:150px;padding:11px 0;border-radius:999px;background:#FF4D4D;font-weight:900;font-size:16px">СТОП</div>
+  </div></div><div class="notch"></div><div class="glare"></div></div>
+</div>
+<div class="it k" data-in="153" data-out="159.6" data-fx="left" style="left:40px;top:220px;width:310px;text-align:right;font-size:34px;line-height:1.1">Ціль у твоєму<br>радіусі —</div>
+<div class="it k r" data-in="155" data-out="159.6" data-fx="right" style="left:640px;top:220px;width:300px;font-size:34px;line-height:1.1">телефон<br>кричить.</div>
+<div class="it abs c m" data-in="157" data-out="159.6" data-fx="up" style="top:488px;font-size:15px;font-weight:700;letter-spacing:2px">НАВІТЬ УНОЧІ · НАВІТЬ ЗАКРИТИЙ</div>
+
+<!-- ============ BREAKDOWN 160–192 ============ -->
+<div class="it abs c k" data-in="161" data-out="167.6" data-fx="blur" data-d="2" style="top:200px;font-size:56px">А коли тихо —</div>
+<div class="it abs c k g" data-in="164.5" data-out="167.6" data-fx="blur" data-d="1.5" style="top:272px;font-size:56px">він мовчить.</div>
+<div class="it col" data-in="168" data-out="175.6" data-fx="left" style="top:150px"><div class="eb">Фонова тривога</div><div class="cap" style="margin-top:12px">Стежить,<br>навіть закритий</div>
+  <div class="sub" style="margin-top:16px;width:350px">Сирена — або лише вібрація: п'ять секунд, без звуку. На нараді — тиша.</div></div>
+<div class="it notif" data-in="169" data-out="175.6" data-fx="down" style="top:120px"><div class="ic"></div><div><div class="a">WarAlarm · 02:14</div><div class="bb">🌙 Фонова тривога працює</div><div class="d">Стежу за твоїми місцями</div></div></div>
+<div class="it notif" data-in="171" data-out="175.6" data-fx="down" style="top:214px"><div class="ic"></div><div><div class="a">WarAlarm · 02:19</div><div class="bb">📳 Ціль поруч — лише вібрація</div><div class="d">5 секунд · без звуку</div></div></div>
+<div class="it notif" data-in="173" data-out="175.6" data-fx="down" style="top:308px"><div class="ic"></div><div><div class="a">WarAlarm · 02:31</div><div class="bb">🟢 Відбій — поруч тихо</div><div class="d">Можна спати далі</div></div></div>
+<div class="it col" data-in="176" data-out="183.6" data-fx="left" style="top:150px"><div class="eb">Підсумок ночі</div><div class="cap" style="margin-top:12px">Ранок —<br>і вся ніч <span class="y">на одній карті</span></div>
+  <div class="sub" style="margin-top:16px;width:340px">Що летіло, звідки й де найдовше тривожили — щоранку о 08:00.</div></div>
+<div id="sumw" style="position:absolute;inset:0;perspective:1100px;opacity:0">
+  <div class="dev phone" id="phS" style="left:580px;top:66px"><div class="scr"><img src="file:///C:/Work/WarAlarm/design/play/screenshots/phone/05_pidsumky.png" style="opacity:1"></div><div class="notch"></div><div class="glare"></div></div>
+</div>
+<div class="it abs c k" data-in="185" data-out="191.7" data-fx="blur" data-d="2" style="top:226px;font-size:44px">А тепер — <span class="y">на повну.</span></div>
+
+<!-- ============ ДРОП 2 · 192–224 · цифри ============ -->
+<div class="it stat" data-in="192" data-out="195.7" data-fx="slam" data-d=".6"><div class="n y" data-count="1003">1003</div><div class="w">тривоги за 30 днів</div></div>
+<div class="it stat" data-in="196" data-out="199.7" data-fx="slam" data-d=".6"><div class="n b">80+</div><div class="w">каналів моніторингу</div></div>
+<div class="it stat" data-in="200" data-out="203.7" data-fx="slam" data-d=".6"><div class="n">24/7</div><div class="w">сервер не спить</div></div>
+<div class="it stat" data-in="204" data-out="207.7" data-fx="slam" data-d=".6"><div class="n y">5 ★</div><div class="w">небезпека надворі</div></div>
+<div class="it stat" data-in="208" data-out="211.7" data-fx="slam" data-d=".6"><div class="n r" data-count="25" data-suf=" км">25 км</div><div class="w">твій радіус тривоги</div></div>
+<div class="it stat" data-in="212" data-out="215.7" data-fx="slam" data-d=".6"><div class="n b">3D</div><div class="w">ціль над справжнім містом</div></div>
+<div class="it stat" data-in="216" data-out="219.7" data-fx="slam" data-d=".6"><div class="n g">0 ₴</div><div class="w">безкоштовно</div></div>
+<div class="it stat" data-in="220" data-out="223.7" data-fx="slam" data-d=".6"><div class="n">1</div><div class="w">застосунок замість десятка каналів</div></div>
+
+<!-- ============ B2 224–252 · функції ============ -->
+<div class="it col" data-in="224" data-out="230.6" data-fx="left" style="top:96px"><div class="eb">Стадії підльоту</div><div class="cap" style="margin-top:12px">Від «летить» —<br>до «пролетіла»</div>
+  <div class="sub" style="margin-top:16px;width:350px">Відстань і час до тебе. Кожна стадія — свій звук.</div></div>
+<div class="it" data-in="224" data-out="230.6" data-fx="fade" style="left:0;top:0;width:960px;height:540px">
+  <div style="position:absolute;left:500px;width:400px;top:270px;height:3px;background:#232C38;border-radius:2px"><div id="stbar" style="height:3px;width:0;background:linear-gradient(90deg,#FFD400,#FF4D4D);border-radius:2px"></div></div>
+  <div class="stage" style="left:454px" id="st0"><div class="dot"></div>наближається</div>
+  <div class="stage" style="left:556px" id="st1"><div class="dot"></div>на підльоті</div>
+  <div class="stage" style="left:658px" id="st2"><div class="dot"></div>над районом</div>
+  <div class="stage" style="left:760px" id="st3"><div class="dot"></div>пролетіла</div>
+  <div id="stIcon" style="position:absolute;top:238px;font-size:30px">🛵</div>
+  <div id="stKm" class="k" style="position:absolute;left:500px;width:400px;top:150px;text-align:center;font-size:58px"></div>
+  <div id="stEta" style="position:absolute;left:500px;width:400px;top:342px;text-align:center;font-size:17px;font-weight:700;color:#C4CCD7"></div></div>
+
+<div class="it col" data-in="231" data-out="237.6" data-fx="left" style="top:130px"><div class="eb">Балістика</div><div class="cap" style="margin-top:12px">Попередження —<br>за секунди</div>
+  <div class="sub" style="margin-top:16px;width:350px">Лише для областей, куди ракета долітає. І чесний відбій.</div></div>
+<div class="it bubble" data-in="231.5" data-out="237.6" data-fx="right" style="left:500px;width:400px;top:120px;border-color:rgba(255,77,77,.6)"><div class="h">☄️ ЗАГРОЗА БАЛІСТИКИ</div><div class="l">🚀 Район пуску: <b>Брянськ</b> → Київщина, Чернігівщина, Сумщина</div><div class="l">Будь ближче до укриття.</div></div>
+<div class="it bubble" data-in="234" data-out="237.6" data-fx="right" style="left:500px;width:400px;top:300px"><div class="h">🛡 Працює вороже ППО</div><div class="l">Загрозу знято — це не пуски по нас.</div></div>
+
+<div class="it col" data-in="238" data-out="244.6" data-fx="left" style="top:130px"><div class="eb">КАБ і авіація</div><div class="cap" style="margin-top:12px">Літаки — <span style="color:var(--kab)">ще до пуску</span></div>
+  <div class="sub" style="margin-top:16px;width:350px">Зони, куди долітають КАБи. Зліт МіГ-31К — загроза «Кинджалів».</div></div>
+<div class="it tile" data-in="238.5" data-out="244.6" data-fx="right" style="left:500px;width:400px;top:120px"><div class="i">💣</div><div><div class="t">Загроза КАБ — Харківщина</div><div class="s">зона ~60 км від літака</div></div></div>
+<div class="it tile" data-in="239.5" data-out="244.6" data-fx="right" style="left:500px;width:400px;top:210px"><div class="i">✈️</div><div><div class="t">Зліт МіГ-31К</div><div class="s">загроза «Кинджалів» по всій країні</div></div></div>
+<div class="it tile" data-in="240.5" data-out="244.6" data-fx="right" style="left:500px;width:400px;top:300px"><div class="i">🛬</div><div><div class="t">МіГ-31К сів</div><div class="s">загрози від нього вже нема</div></div></div>
+
+<div class="it col" data-in="245" data-out="251.6" data-fx="left" style="top:130px"><div class="eb">Укриття</div><div class="cap" style="margin-top:12px">Куди бігти —<br>одним дотиком</div>
+  <div class="sub" style="margin-top:16px;width:350px">Найближчі укриття й метро — з відстанню і маршрутом.</div></div>
+<div class="it tile" data-in="245.5" data-out="251.6" data-fx="right" style="left:500px;width:400px;top:120px"><div class="i">🚇</div><div><div class="t">Метро · 350 м</div><div class="s">4 хв пішки</div></div></div>
+<div class="it tile" data-in="246.5" data-out="251.6" data-fx="right" style="left:500px;width:400px;top:210px"><div class="i">🏠</div><div><div class="t">Укриття · 420 м</div><div class="s">цілодобово</div></div></div>
+<div class="it tile" data-in="247.5" data-out="251.6" data-fx="right" style="left:500px;width:400px;top:300px"><div class="i">🧱</div><div><div class="t">Правило двох стін</div><div class="s">якщо укриття далеко</div></div></div>
+
+<!-- 252–256 · пауза -->
+<div class="it abs c k" data-in="252" data-out="255.7" data-fx="blur" style="top:200px;font-size:52px">Усе це —</div>
+<div class="it abs c k g" data-in="254" data-out="255.7" data-fx="slam" data-d=".5" style="top:272px;font-size:52px">безкоштовно.</div>
+
+<!-- ============ C2 256–320 ============ -->
+<div id="montw" style="position:absolute;inset:0;opacity:0"><div id="mont"><div id="montI"></div><div id="montW"></div></div><div id="montN"></div></div>
+
+<div class="it abs c k" data-in="288" data-out="295.6" data-fx="slam" data-d=".6" style="top:40px;font-size:40px">Скрізь, де <span class="y">ти</span>.</div>
+<div class="it tile plat" data-in="288.5" data-out="295.6" data-fx="pop" data-d=".6" style="left:90px;top:150px"><div class="i">📱</div><div><div class="t">Android</div><div class="s">гучна тривога навіть уночі</div></div></div>
+<div class="it tile plat" data-in="290" data-out="295.6" data-fx="pop" data-d=".6" style="left:490px;top:150px"><div class="i">💻</div><div><div class="t">Windows</div><div class="s">карта й тривоги на комп'ютері</div></div></div>
+<div class="it tile plat" data-in="291.5" data-out="295.6" data-fx="pop" data-d=".6" style="left:90px;top:250px"><div class="i">🤖</div><div><div class="t">Telegram-бот</div><div class="s">@waralarmukraine_bot</div></div></div>
+<div class="it tile plat" data-in="293" data-out="295.6" data-fx="pop" data-d=".6" style="left:490px;top:250px"><div class="i">🗺</div><div><div class="t">Жива карта на сайті</div><div class="s">і міні-застосунок у Telegram</div></div></div>
+<div class="it abs c k" data-in="296" data-out="303.6" data-fx="slam" data-d=".6" style="top:190px;font-size:76px;letter-spacing:-2px">Одна тривога.</div>
+<div class="it abs c k y" data-in="298" data-out="303.6" data-fx="slam" data-d=".6" style="top:290px;font-size:76px;letter-spacing:-2px">Усі твої екрани.</div>
+
+<!-- ============ ФІНАЛ 320–360 ============ -->
+<div id="glow" style="position:absolute;left:290px;top:20px;width:380px;height:380px;border-radius:50%;opacity:0;background:radial-gradient(circle,rgba(76,147,255,.42),rgba(76,147,255,0) 65%)"></div>
+<img class="it" src="icon.png" data-in="320" data-fx="pop" data-d="1.5" style="left:400px;top:70px;width:160px;height:160px">
+<div class="it abs c k" data-in="321.5" data-fx="blur" data-d="1.5" style="top:250px;font-size:84px;letter-spacing:-3px">WarAlarm</div>
+<div class="it abs c k y" data-in="323.5" data-fx="up" style="top:362px;font-size:20px;letter-spacing:12px">РОЗУМНА ТРИВОГА</div>
+<div class="it abs c" data-in="326" data-fx="up" style="top:414px;font-size:18px;font-weight:700"><span class="g">Незабаром у Google Play</span><span class="m">  ·  </span><span class="b">@waralarmukraine_bot</span><span class="m">  ·  Windows</span></div>
+<div class="it abs c" data-in="330" data-fx="fade" data-d="2" style="top:500px;font-size:12px;color:#6F7A89">Допоміжний сервіс. Завжди зважай на офіційну тривогу.</div>
+
+<div id="red"></div>
+<div id="vign"></div><div id="scan"></div>
+<div id="bars"><div id="barT" style="top:0"></div><div id="barB" style="bottom:0"></div></div>
+</div>
+<div id="flash"></div>
+
+<script>
+const FPS = 30, P = 0.5, PH = 0.03, TOTAL = 180.2;
+const B = k => PH + k * P, BT = t => (t - PH) / P;
+const $ = id => document.getElementById(id);
+const cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = cl(x); return 1 - Math.pow(1 - x, 3); };
+const inout = x => { x = cl(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const back = x => { x = cl(x); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const lerp = (a, b, p) => a + (b - a) * p;
+const SS = 'file:///C:/Work/WarAlarm/design/play/screenshots/';
+
+// ---------- тайм-лайн елементів ----------
+const items = [...document.querySelectorAll('[data-in]')].map(el => ({ el, i: +el.dataset.in, o: el.dataset.out ? +el.dataset.out : 1e9,
+  fx: el.dataset.fx || 'up', d: +(el.dataset.d || 1), x: +(el.dataset.x || .4), txt: el.textContent }));
+function apply(it, b){
+  const el = it.el;
+  if (b < it.i || b > it.o + it.x) { el.style.visibility = 'hidden'; el.style.opacity = 0; return; }
+  el.style.visibility = 'visible';
+  const k = cl((b - it.i) / it.d), ek = ease(k), o = cl((b - it.o) / it.x);
+  let op = 1, tr = '', fl = '';
+  switch (it.fx) {
+    case 'up': op = ek; tr = `translateY(${(1 - ek) * 24}px)`; break;
+    case 'down': op = ek; tr = `translateY(${-(1 - ek) * 30}px)`; break;
+    case 'left': op = ek; tr = `translateX(${-(1 - ek) * 50}px)`; break;
+    case 'right': op = ek; tr = `translateX(${(1 - ek) * 50}px)`; break;
+    case 'fade': op = ek; break;
+    case 'pop': op = cl(k * 3); tr = `scale(${.55 + .45 * back(k)})`; break;
+    case 'slam': op = cl(k * 2.5); tr = `scale(${1 + (1 - ek) * 1.4})`; fl = `blur(${(1 - ek) * 7}px)`; break;
+    case 'blur': op = ek; fl = `blur(${(1 - ek) * 12}px)`; tr = `scale(${1.08 - .08 * ek})`; break;
+    case 'glitch': { const g = k < 1, q = Math.floor(b * 24);
+      op = g ? (hash(q + it.i * 3) > .35 ? 1 : .15) : 1;
+      if (g) { tr = `translateX(${(hash(q * 7 + it.i) - .5) * 40 * (1 - k)}px)`;
+        fl = `drop-shadow(${5 * (1 - k)}px 0 0 rgba(255,40,80,.85)) drop-shadow(${-5 * (1 - k)}px 0 0 rgba(40,200,255,.85))`; } break; }
+    case 'type': { const n = Math.round(it.txt.length * k); el.textContent = it.txt.slice(0, n) + (k < 1 && Math.floor(b * 4) % 2 ? '▌' : ''); break; }
+  }
+  if (o > 0) { op *= 1 - ease(o); tr += ` scale(${1 + .05 * o})`; fl += ` blur(${o * 5}px)`; }
+  el.style.opacity = op; el.style.transform = tr; el.style.filter = fl;
+}
+
+// ---------- карта ----------
+const NAMES = { ua: 'УСЯ УКРАЇНА', uac: 'УСЯ УКРАЇНА', kharkiv: 'ХАРКІВЩИНА', d3w: '3D · УКРАЇНА', kyiv: 'КИЇВ', east: 'СХІД',
+  d3k: '3D · ХАРКІВ', dnipro: 'ДНІПРОПЕТРОВЩИНА', south: 'ПІВДЕНЬ', d3: '3D · ДНІПРО — ЗАПОРІЖЖЯ', north: 'ПІВНІЧ' };
+const SEG = [];
+const seg = (a, b, shot, o = {}) => SEG.push({ a, b, shot, op: o.op ?? 1, z: o.z || [1, 1.06], x: o.x || 0, y: o.y || 0, sh: o.sh || 'none', f: o.f || '', cut: !!o.cut, fi: o.fi ?? .6, fo: o.fo ?? .6 });
+seg(0, 32, 'uac', { op: .42, z: [1.0, 1.18], sh: 'vig', f: 'saturate(.55) brightness(.8)', fi: 8, fo: .1 });
+['ua', 'kharkiv', 'd3w', 'kyiv', 'east', 'd3k', 'dnipro', 'south', 'd3', 'north', 'uac', 'kharkiv'].forEach((s, i) => seg(40 + i * 2, 42 + i * 2, s, { cut: true, z: [1.05, 1.13], sh: 'cut' }));
+seg(64, 72, 'uac', { x: 190, z: [1.0, 1.06], sh: 'left', fi: .3 });
+seg(72, 82, 'kyiv', { op: .4, sh: 'left' });
+seg(82, 92, 'kharkiv', { op: .45, sh: 'left' });
+seg(160, 192, 'd3w', { op: .6, z: [1.0, 1.5], sh: 'vig', f: 'saturate(.75)', fi: 3, fo: .2 });
+['d3k', 'east', 'kyiv', 'd3w', 'kharkiv', 'south', 'd3', 'dnipro', 'uac', 'north', 'd3k', 'ua', 'kharkiv', 'd3w', 'east', 'uac'].forEach((s, i) => seg(192 + i * 2, 194 + i * 2, s, { cut: true, op: .6, z: [1.08, 1.16], sh: 'cut' }));
+seg(224, 231, 'east', { op: .45, sh: 'left' }); seg(231, 238, 'north', { op: .45, sh: 'left' });
+seg(238, 245, 'kharkiv', { op: .45, sh: 'left' }); seg(245, 252, 'kyiv', { op: .45, sh: 'left' });
+const MSHOT = ['kharkiv', 'd3w', 'kyiv', 'east', 'd3k', 'dnipro', 'south', 'd3', 'north', 'uac', 'ua'];
+for (let i = 0; i < 32; i++) seg(256 + i, 257 + i, MSHOT[i % MSHOT.length], { cut: true, op: .5, z: [1.1, 1.18], sh: 'dark' });
+seg(288, 304, 'd3w', { op: .3, z: [1.1, 1.2], sh: 'dark', fi: .5, fo: .5 });
+seg(304, 320, 'd3k', { op: .35, z: [1.0, 1.1], sh: 'dark', fi: .5, fo: 1 });
+seg(320, 352, 'uac', { op: .18, z: [1.1, 1.2], sh: 'vig', f: 'saturate(.5)', fi: 2, fo: 6 });
+const SHADES = { none: '', vig: 'radial-gradient(ellipse at center,rgba(5,7,11,0) 40%,rgba(5,7,11,.85) 100%)',
+  left: 'linear-gradient(90deg,rgba(5,7,11,.97) 0%,rgba(5,7,11,.93) 44%,rgba(5,7,11,.2) 66%,rgba(5,7,11,.4) 100%)',
+  cut: 'linear-gradient(180deg,rgba(5,7,11,.6) 0%,rgba(5,7,11,.1) 22%,rgba(5,7,11,.72) 50%,rgba(5,7,11,.1) 76%,rgba(5,7,11,.85) 100%)',
+  dark: 'radial-gradient(ellipse at center,rgba(5,7,11,.45) 30%,rgba(5,7,11,.9) 100%)' };
+const f4 = i => String(i).padStart(4, '0');
+const pp = i => { i = i % 298; return i < 150 ? i : 297 - i; };
+let curSeg = null;
+function mapAt(t, b){
+  const s = SEG.find(s => b >= s.a && b < s.b);
+  if (!s) { $('maplayer').style.opacity = 0; curSeg = null; return; }
+  curSeg = s;
+  const lb = b - s.a, p = (b - s.a) / (s.b - s.a);
+  const fin = s.cut ? 1 : cl(lb / s.fi), fout = s.cut ? 1 : cl((s.b - b) / s.fo);
+  $('maplayer').style.opacity = s.op * fin * fout;
+  const lt = (b - s.a) * P, idx = pp(Math.floor(lt * FPS) + (s.cut ? Math.floor(hash(s.a) * 120) : 0));
+  const src = `shots/${s.shot}/${f4(idx)}.png`; if ($('mapimg').getAttribute('src') !== src) $('mapimg').setAttribute('src', src);
+  let z = lerp(s.z[0], s.z[1], inout(p));
+  if (s.cut) z *= 1 + .12 * Math.exp(-lb * 3.2);
+  $('mapimg').style.transform = `translate(${s.x}px,${s.y}px) scale(${z})`;
+  $('mapimg').style.filter = s.f + (s.cut && lb < .25 ? ` brightness(${1.3 - lb * 1.2})` : '');
+  $('mapshade').style.background = SHADES[s.sh];
+}
+
+// ---------- пристрої ----------
+function fillScr(dev, list){ const scr = dev.querySelector('.scr'); list.forEach(f => { const im = new Image(); im.src = SS + f; scr.appendChild(im); }); }
+fillScr($('phA'), ['phone/01_zaraz.png', 'phone/02_karta.png', 'phone/03_mistsia.png', 'phone/04_analityka.png']);
+fillScr($('phB'), ['phone/02_karta.png', 'phone/04_analityka.png', 'phone/05_pidsumky.png', 'phone/01_zaraz.png']);
+fillScr($('lp'), ['chromebook/02_karta.png', 'chromebook/03_analityka.png', 'chromebook/05_pidsumky.png', 'chromebook/01_zaraz.png']);
+fillScr($('tb'), ['tablet-10/01_zaraz.png', 'tablet-10/03_analityka.png', 'tablet-10/02_karta.png', 'tablet-10/05_mistsia.png']);
+fillScr($('ph3'), ['tablet-extra/10x16_karta.png', 'tablet-extra/10x16_zaraz.png', 'phone/03_mistsia.png', 'phone/05_pidsumky.png']);
+function cycle(dev, b, b0, per){
+  const ims = dev.querySelectorAll('.scr img'), n = ims.length, lb = Math.max(0, b - b0), k = Math.floor(lb / per) % n, f = cl((lb % per) / .35);
+  ims.forEach((im, j) => { im.style.opacity = j === k ? (lb < per ? 1 : f) : j === (k + n - 1) % n && lb >= per ? 1 : 0; im.style.zIndex = j === k ? 2 : 1;
+    im.style.transform = j === k ? `scale(${1.04 - .04 * ease(f)})` : ''; });
+}
+const glare = (dev, b) => { const g = dev.querySelector('.glare'); if (g) g.style.backgroundPosition = `${100 - ((b * 12) % 300)}% 0`; };
+// стіна скріншотів
+const WALL = ['chromebook/01_zaraz.png', 'chromebook/02_karta.png', 'chromebook/03_analityka.png', 'chromebook/05_pidsumky.png',
+  'tablet-10/02_karta.png', 'chromebook/04_shi.png', 'chromebook/06_mistsia.png', 'tablet-10/03_analityka.png',
+  'tablet-10/01_zaraz.png', 'chromebook/07_nalashtuvannia.png', 'tablet-10/04_pidsumky.png', 'tablet-10/05_mistsia.png'];
+WALL.forEach((f, i) => { const d = document.createElement('div'); d.style.cssText = `position:absolute;left:${(i % 4) * 234}px;top:${Math.floor(i / 4) * 138}px;width:220px;height:124px;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #2A3340,0 20px 50px rgba(0,0,0,.7);background:url('${SS + f}') center/cover`; d.className = 'wt'; $('wallp').appendChild(d); });
+
+// ---------- фон: зорі, радар, ударні хвилі ----------
+const bg = $('bgc').getContext('2d'), fx = $('fxc').getContext('2d'); bg.scale(2, 2); fx.scale(2, 2);
+const STARS = Array.from({ length: 280 }, (_, i) => ({ x: (hash(i) - .5) * 2, y: (hash(i + 999) - .5) * 2, z: hash(i + 4242) }));
+const ENER = [[32, 92], [96, 160], [192, 252], [256, 320]], DROPS = [[32, 64], [192, 224], [256, 288]];
+const inR = (b, R) => R.some(([a, c]) => b >= a && b < c);
+const spd = b => b < 28 ? .05 : b < 32 ? .05 + (b - 28) * .08 : inR(b, DROPS) ? .42 : b >= 160 && b < 184 ? .04 : b >= 184 && b < 192 ? .04 + (b - 184) * .05 : inR(b, ENER) ? .16 : .07;
+const CUM = [0]; for (let i = 1; i <= 400 * 20; i++) CUM.push(CUM[i - 1] + spd((i - .5) / 20) / 20);
+const dist = b => { const x = cl(b, 0, 399.9) * 20, i = Math.floor(x); return CUM[i] + (CUM[i + 1] - CUM[i]) * (x - i); };
+function drawBG(t, b){
+  bg.clearRect(0, 0, 960, 540);
+  const g = bg.createRadialGradient(480, 300, 40, 480, 300, 620); g.addColorStop(0, '#0B1220'); g.addColorStop(1, '#04060A');
+  bg.fillStyle = g; bg.fillRect(0, 0, 960, 540);
+  const d = dist(b), s = spd(b), a = b < 32 ? .85 : b >= 160 && b < 192 ? .8 : inR(b, ENER) ? .55 : .7;
+  for (const st of STARS) {
+    const z = 1 - ((st.z + d * .35) % 1), zz = .04 + z * .96, zp = .04 + Math.min(1, z + s * .06) * .96;
+    const x = 480 + st.x * 480 / zz, y = 270 + st.y * 270 / zz, xp = 480 + st.x * 480 / zp, yp = 270 + st.y * 270 / zp;
+    if (x < -20 || x > 980 || y < -20 || y > 560) continue;
+    const al = a * cl((1 - z) * 1.6) * cl(z * 8);
+    bg.strokeStyle = `rgba(190,210,255,${al})`; bg.lineWidth = .6 + (1 - z) * 1.6;
+    bg.beginPath(); bg.moveTo(xp, yp); bg.lineTo(x + .01, y); bg.stroke();
+  }
+  // сітка-горизонт у сценах пристроїв
+  const gv = Math.max(win(b, 96, 160), win(b, 288, 320));
+  if (gv > 0) { bg.save(); bg.globalAlpha = gv * .35; bg.strokeStyle = '#1E3A66'; bg.lineWidth = 1;
+    for (let i = -20; i <= 20; i++) { bg.beginPath(); bg.moveTo(480 + i * 30, 330); bg.lineTo(480 + i * 260, 540); bg.stroke(); }
+    const off = (t * 40) % 40; for (let j = 0; j < 9; j++) { const yy = 330 + Math.pow((j * 40 + off) / 360, 2) * 210; bg.beginPath(); bg.moveTo(0, yy); bg.lineTo(960, yy); bg.stroke(); }
+    bg.restore(); }
+}
+const win = (b, a, c, f = 1) => cl((b - a) / f) * cl((c - b) / f);
+function radar(ctx, cx, cy, R, ang, al, col = '61,220,132'){
+  ctx.save(); ctx.globalAlpha = al;
+  ctx.strokeStyle = `rgba(${col},.35)`; ctx.lineWidth = 1;
+  for (let r = R / 4; r <= R; r += R / 4) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  for (let i = 0; i < 40; i++) { const a0 = ang - i * .025; ctx.fillStyle = `rgba(${col},${.22 * (1 - i / 40)})`;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0 - .025, a0); ctx.closePath(); ctx.fill(); }
+  ctx.strokeStyle = `rgba(${col},.9)`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R); ctx.stroke();
+  ctx.restore();
+}
+function drawFX(t, b){
+  fx.clearRect(0, 0, 960, 540);
+  // радар в інтро
+  const ra = win(b, 0, 31.5, 4) * (b > 28 ? 1 - (b - 28) / 3.5 : 1);
+  if (ra > 0) { radar(fx, 480, 270, 250 - Math.max(0, b - 28) * 60, t * 1.7, ra * .8);
+    for (let i = 0; i < 5; i++) { const ang = hash(i + 7) * 6.28, r = 60 + hash(i + 70) * 170, sw = ((t * 1.7 - ang) % 6.283 + 6.283) % 6.283;
+      fx.fillStyle = `rgba(255,${i % 2 ? 77 : 180},77,${ra * Math.max(0, 1 - sw / 2.5)})`; fx.beginPath(); fx.arc(480 + Math.cos(ang) * r, 270 + Math.sin(ang) * r, 4, 0, 6.3); fx.fill(); } }
+  // точка-пульс перед дропом
+  if (b >= 28 && b < 32) { const k = (b - 28) / 4; fx.fillStyle = `rgba(255,77,77,${.9})`; fx.beginPath(); fx.arc(480, 270, 5 + k * 4, 0, 6.3); fx.fill();
+    const pu = (b % 1); fx.strokeStyle = `rgba(255,77,77,${.6 * (1 - pu)})`; fx.lineWidth = 2; fx.beginPath(); fx.arc(480, 270, 10 + pu * 60, 0, 6.3); fx.stroke(); }
+  // радар у фіналі
+  const rf = win(b, 320, 400, 3); if (rf > 0) radar(fx, 480, 150, 210, t * 1.2, rf * .35, '76,147,255');
+  // ударні хвилі на дропах
+  for (const d of [32, 96, 192, 256, 320]) { const lb = b - d; if (lb >= 0 && lb < 3) for (let j = 0; j < 3; j++) { const q = lb - j * .35; if (q < 0) continue;
+    fx.strokeStyle = `rgba(${d === 320 ? '76,147,255' : '255,255,255'},${.7 * (1 - q / 3)})`; fx.lineWidth = 3 * (1 - q / 3) + .5;
+    fx.beginPath(); fx.arc(480, d === 320 ? 150 : 270, q * 420, 0, 6.3); fx.stroke(); } }
+  // світлові спалахи-смуги на нарізках
+  if (curSeg && curSeg.cut) { const lb = b - curSeg.a; if (lb < .5) { const y = 60 + hash(curSeg.a) * 420; const g = fx.createLinearGradient(0, y - 30, 0, y + 30);
+    g.addColorStop(0, 'rgba(76,147,255,0)'); g.addColorStop(.5, `rgba(180,210,255,${.35 * (1 - lb * 2)})`); g.addColorStop(1, 'rgba(76,147,255,0)'); fx.fillStyle = g; fx.fillRect(0, y - 30, 960, 60); } }
+}
+
+// ---------- головний рендер ----------
+const LEVELS = ['спокійно', 'низька', 'помірна', 'висока', 'дуже висока', 'критична'];
+const LCOL = ['#3DDC84', '#A6E05A', '#FFD400', '#FF9A3D', '#FF4D4D', '#FF2D55'];
+const ADV = ['Загроз поруч немає — можна гуляти.', 'Можна виходити, але не затримуйся.', 'Скороти час надворі, знай, де укриття.',
+  'Залишайся в приміщенні, правило двох стін.', 'Не виходь надвір — іди в укриття.', 'Негайно в укриття! Подалі від вікон.'];
+const MONT = [['🗺', 'Жива карта'], ['🛵', 'Шахеди'], ['🚀', 'Ракети'], ['☄️', 'Балістика'], ['💣', 'КАБ'], ['✈️', 'Авіація'], ['🪖', 'FPV'], ['📏', 'Твій радіус'],
+  ['⭐', 'Небезпека надворі'], ['⏱', 'Час підльоту'], ['🔴', 'Тривоги по районах'], ['🟢', 'Чесний відбій'], ['🛰', 'Стежить, де ти'], ['📍', 'Мої місця'], ['🏠', 'Укриття'], ['👁', 'Стеження за ціллю'],
+  ['🏙', '3D над містом'], ['🔮', 'Прогноз пусків'], ['🛡', 'Вороже ППО'], ['🌙', 'Фонова тривога'], ['📳', 'Лише вібрація'], ['🔊', 'Сирена'], ['📈', 'Аналітика'], ['🌅', 'Підсумок ночі'],
+  ['🧠', 'ШІ-аналіз'], ['💬', 'Чат'], ['📢', 'Канали'], ['🤖', 'Telegram-бот'], ['📱', 'Android'], ['💻', 'Windows'], ['🌐', 'Сайт'], ['💙💛', 'Уся Україна']];
+const CUTN = { a: 40, b: 64 }, CUTN2 = { a: 192, b: 224 };
+
+window.render = t => {
+  const b = BT(t);
+  for (const it of items) apply(it, b);
+  mapAt(t, b); drawBG(t, b); drawFX(t, b);
+  // HUD на нарізках
+  const hv = Math.max(win(b, 40, 64, .3), win(b, 192, 224, .3)); $('hud').style.opacity = hv;
+  if (hv > 0 && curSeg) { const lb = b - curSeg.a; $('cutlbl').textContent = NAMES[curSeg.shot] || '';
+    $('cutlbl').style.transform = lb < .5 ? `translateX(${(hash(Math.floor(b * 24)) - .5) * 30 * (1 - lb * 2)}px)` : '';
+    $('cutlbl').style.opacity = lb < .5 ? (hash(Math.floor(b * 30)) > .3 ? 1 : .2) : 1;
+    $('cutsub').textContent = `КАДР ${String(Math.floor((b - (b < 100 ? 40 : 192)) / 2) + 1).padStart(2, '0')} · ЗНІМОК ЖИВОЇ КАРТИ`;
+    $('live').style.opacity = Math.floor(t * 2) % 2 ? .35 : 1; }
+  // F2 радіус
+  { const lb = b - 72, mp = inout((lb - .6) / 5), tx = 920 + (745 - 920) * mp, ty = 50 + (225 - 50) * mp;
+    $('tgt').setAttribute('transform', `translate(${tx},${ty})`); const inside = Math.hypot(tx - 700, ty - 280) < 160;
+    $('ring').setAttribute('stroke', inside ? '#FF4D4D' : '#4C93FF'); $('ringT').setAttribute('fill', inside ? '#FF4D4D' : '#4C93FF');
+    $('ring').setAttribute('fill', inside ? `rgba(255,77,77,${.08 + .07 * Math.sin(t * 9)})` : 'rgba(76,147,255,.06)'); }
+  // F3 зірки — по одній на долю
+  { const n = cl(Math.floor(b - 84) + 1, 0, 5); $('stars').textContent = '★'.repeat(n) + '☆'.repeat(5 - n);
+    $('starsT').textContent = `${n}/5 — ${LEVELS[n]}`; $('starsT').style.color = LCOL[n]; $('starsA').textContent = ADV[n]; }
+  // дует телефонів 96–112
+  { const v = win(b, 96, 112, .6); $('duo').style.opacity = v;
+    if (v > 0) { const lb = b - 96, e = ease(lb / 2);
+      $('phA').style.transform = `translateY(${(1 - e) * 120 + Math.sin(t * 1.3) * 6}px) rotateY(${-22 + 10 * Math.sin(t * .5)}deg) rotateX(6deg)`;
+      $('phB').style.transform = `translateY(${(1 - ease((lb - .5) / 2)) * 160 + Math.sin(t * 1.3 + 1) * 6}px) translateZ(-160px) rotateY(${-30 + 8 * Math.sin(t * .5 + 1)}deg) rotateX(6deg)`;
+      cycle($('phA'), b, 96, 4); cycle($('phB'), b, 98, 4); glare($('phA'), b); glare($('phB'), b + 3); } }
+  // тріо пристроїв 112–128 і 304–320
+  { const v = Math.max(win(b, 112, 128, .6), win(b, 304, 320, .6)); $('trio').style.opacity = v;
+    if (v > 0) { const b0 = b < 200 ? 112 : 304, lb = b - b0, e = ease(lb / 2.5), dz = lerp(.9, 1.02, inout(lb / 16));
+      $('trio').style.transform = `scale(${dz})`;
+      $('lp').style.transform = `translateY(${(1 - e) * 80}px) rotateX(${8 - 4 * e}deg)`;
+      $('tb').style.transform = `translateX(${(1 - ease((lb - .5) / 2)) * -200}px) rotateY(28deg) translateZ(-60px)`;
+      $('ph3').style.transform = `translateX(${(1 - ease((lb - 1) / 2)) * 220}px) rotateY(-26deg) translateY(${Math.sin(t * 1.2) * 5}px)`;
+      cycle($('lp'), b, b0, 4); cycle($('tb'), b, b0 + 1, 4); cycle($('ph3'), b, b0 + 2, 4);
+      glare($('lp'), b); glare($('tb'), b + 2); glare($('ph3'), b + 4); } }
+  // стіна 128–144
+  { const v = win(b, 128, 144, .4); $('wall').style.opacity = v;
+    if (v > 0) { const lb = b - 128, zk = inout((lb - 12) / 4);
+      $('wallp').style.transform = `translateY(${-10 + lb * 2}px) rotateX(${26 - 26 * zk}deg) rotateZ(${-7 + 7 * zk}deg) scale(${1 + zk * 3.4})`;
+      $('wallp').style.transformOrigin = `${117 + 234}px ${62}px`;
+      document.querySelectorAll('.wt').forEach((d, i) => { const k = ease((lb - i * .7) / 1.2);
+        d.style.opacity = k; d.style.transform = `translateZ(${(1 - k) * 380}px) rotateY(${(1 - k) * 30}deg)`; }); } }
+  // ШІ 144–152
+  { const v = win(b, 144, 152, .5); $('aiw').style.opacity = v;
+    if (v > 0) { const lb = b - 144; $('lpai').style.transform = `scale(.78) translateX(${(1 - ease(lb / 2)) * 300}px) rotateY(-16deg) rotateX(4deg)`; glare($('lpai'), b); } }
+  // тривога 152–160
+  { const v = win(b, 152, 160, .4); $('alw').style.opacity = v;
+    if (v > 0) { const lb = b - 152, kp = Math.exp(-(b % 1) * 4);
+      $('phAl').style.transform = `scale(${(.7 + .3 * back(lb / 1.2)) * (1 + .025 * kp)}) rotateY(${Math.sin(t * .8) * 6}deg)`;
+      $('alKm').textContent = Math.max(4, Math.round(12 - lb * 1.1)); glare($('phAl'), b); }
+    $('red').style.opacity = v * (.35 + .65 * Math.exp(-(((b % 1) + 1) % 1) * 3.5)); }
+  // підсумок ночі 176–184
+  { const v = win(b, 176, 184, .6); $('sumw').style.opacity = v;
+    if (v > 0) { const lb = b - 176; $('phS').style.transform = `translateY(${(1 - ease(lb / 2)) * 100 + Math.sin(t) * 5}px) rotateY(-20deg) rotateX(5deg)`; glare($('phS'), b); } }
+  // лічильники дропу 2
+  document.querySelectorAll('[data-count]').forEach(el => { const it = items.find(x => x.el.contains(el)); const k = ease((b - it.i) / 1.5);
+    el.textContent = Math.round(+el.dataset.count * k) + (el.dataset.suf || ''); });
+  // стадії
+  { const p = cl((b - 224.6) / 5.6), st = p < .4 ? 0 : p < .68 ? 1 : p < .9 ? 2 : 3;
+    $('stbar').style.width = (p * 100) + '%'; $('stIcon').style.left = (470 + p * 340) + 'px';
+    const km = Math.max(1, Math.round(28 * (1 - p / .68))); $('stKm').textContent = st < 2 ? `${km} км` : (st === 2 ? 'над районом' : 'пролетіла');
+    $('stKm').style.color = ['#FFD400', '#FF9A3D', '#FF4D4D', '#3DDC84'][st];
+    $('stEta').textContent = ['підліт ~9 хв · тихий «пік»', 'підліт ~2 хв · сирена', 'над районом · в укриття!', 'пройшла далі · відбій скоро'][st];
+    for (let i = 0; i < 4; i++) { const on = i <= st; $('st' + i).style.color = on ? '#ECF0F5' : '#5B6676';
+      $('st' + i).firstElementChild.style.background = on ? ['#FFD400', '#FF9A3D', '#FF4D4D', '#3DDC84'][i] : '#232C38'; } }
+  // монтаж на біт 256–288
+  { const v = b >= 256 && b < 288 ? 1 : 0; $('montw').style.opacity = v;
+    if (v) { const k = Math.floor(b - 256), ph = b - 256 - k, [i, w] = MONT[k];
+      $('montI').textContent = i; $('montW').textContent = w;
+      $('mont').style.transform = `scale(${1.18 - .18 * ease(ph / .3)})`; $('mont').style.opacity = 1 - .3 * ph;
+      $('montW').style.color = k % 4 === 0 ? '#FFD400' : '#ECF0F5';
+      $('montN').textContent = `${String(k + 1).padStart(2, '0')} / ${MONT.length}`; } }
+  // фінал
+  { const g = ease((b - 320.5) / 3); $('glow').style.opacity = g * (.75 + .25 * Math.sin(t * 2.5)); }
+  // глобальні ефекти: кік, трусіння, спалахи, кашетування
+  const en = inR(b, ENER), dr = inR(b, DROPS), kp = en ? Math.exp(-(b - Math.floor(b)) * 4.5) : 0;
+  const sh = dr ? 2.6 * kp : 0;
+  $('stage').style.transform = `translate(${(hash(Math.floor(t * 30)) - .5) * sh * 2}px,${(hash(Math.floor(t * 30) + 77) - .5) * sh * 2}px) scale(${1 + .012 * kp})`;
+  let fl = 0;
+  for (const d of [32, 96, 192, 256]) { const lb = b - d; if (lb >= 0 && lb < 2) fl = Math.max(fl, .95 * Math.exp(-lb * 2.6)); }
+  for (const [a, c, m] of [[30, 32, .85], [94, 96, .55], [189, 192, .9], [254, 256, .6]]) if (b >= a && b < c) fl = Math.max(fl, m * Math.pow((b - a) / (c - a), 2.2));
+  if (curSeg && curSeg.cut) fl = Math.max(fl, .16 * Math.exp(-(b - curSeg.a) * 7));
+  if (b >= 320 && b < 321.5) fl = Math.max(fl, .6 * Math.exp(-(b - 320) * 3));
+  $('flash').style.opacity = fl;
+  const chrom = [32, 96, 192, 256].some(d => b >= d && b < d + .8) ? (1 - ((b % 1) / .8)) : 0;
+  $('maplayer').style.filter = chrom > 0 ? `drop-shadow(${6 * chrom}px 0 0 rgba(255,30,80,.7)) drop-shadow(${-6 * chrom}px 0 0 rgba(30,200,255,.7))` : '';
+  const lbx = Math.max(win(b, -1, 32, 1) , win(b, 160, 192, 1)) * 58; $('barT').style.height = lbx + 'px'; $('barB').style.height = lbx + 'px';
+  document.body.style.opacity = cl((178.2 - t) / 4.2);
+  // дочекатися картинок
+  const im = $('mapimg'); return (im.getAttribute('src') && !im.complete) ? im.decode().catch(() => {}) : null;
+};
+window.ready = () => Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]);
+</script>
+</body></html>
