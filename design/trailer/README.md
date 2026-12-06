@@ -1,5 +1,17 @@
 # Трейлер WarAlarm (реліз 06.12.2026)
 
+## Google Play — «WarAlarm · Розумна тривога», 1920×1080, 65 с
+
+Справжня жива карта (не демо), різні кадри: уся Україна, Дніпропетровщина, північ, Харківщина, 3D.
+Рендер — puppeteer із `C:/Work/video-engine/node_modules` і системний ffmpeg.
+1. `node liveshots.js <тека>` — сайт `site/` (свій http-сервер на 8765), живі дані → `<тека>/shots/{ua,uac,dnipro,north,kharkiv,d3}/0000…0149.png`.
+   Знімати під час атаки, коли на карті є цілі; центри й масштаби кадрів — масив `SHOTS`. Можна по одному: `node liveshots.js <тека> d3`.
+   Дату й час знімка — у `trailer_play.html` (`#shotcap`, `#fmE`).
+2. У ту саму теку `trailer_play.html`, `render_play.js`, `icon.png` (= `app/assets/icon/waralarm_1024.png`);
+   `node render_play.js <тека> preview` — ключові кадри, `full` — 1950 кадрів у `outp/`.
+3. Музика синтезована (без авторських прав): `music.py` з `D = 66.0` → `ffmpeg -i music66.wav -t 65 -af "afade=t=in:d=0.8,afade=t=out:st=61.5:d=3.5,loudnorm=I=-16:TP=-1.5" -ar 48000 -ac 2 music.wav`.
+4. `ffmpeg -framerate 30 -i outp/f%05d.png -i music.wav -c:v libx264 -crf 19 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest WarAlarm_trailer_play.mp4`
+
 **Повний — 1920×1080, 2:54, під трек «sector_breach_1.mp3» (120 BPM, сцени зміщуються точно в долю):**
 `trailer_full.html` + `render_full.js` (кадри в `outf/`; можна рендерити шматками: `node render_full.js <тека> full 0 1745` …).
 Потрібні ті самі `live/`, `livec/`, `icon.png`. Зібрати: `ffmpeg -framerate 30 -i outf/f%05d.png -i sector_breach_1.mp3 -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac -b:a 192k -shortest WarAlarm_trailer_full.mp4`.
