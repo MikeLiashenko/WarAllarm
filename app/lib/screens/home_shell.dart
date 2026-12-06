@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../controllers/alarm_controller.dart';
 import '../controllers/alerts_controller.dart';
 import '../controllers/map_data_controller.dart';
 import '../controllers/nav_controller.dart';
@@ -101,6 +102,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     BackgroundAlarm.setAppForeground(state == AppLifecycleState.resumed);
+    // Шторка сповіщень («inactive») — ще на екрані; згорнуто / екран вимкнено — вже ні.
+    if (state == AppLifecycleState.resumed) {
+      context.read<AlarmController>().setForeground(true);
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      context.read<AlarmController>().setForeground(false);
+    }
     if (state == AppLifecycleState.resumed) _pullHere();
   }
 

@@ -6,6 +6,9 @@
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 # На ПК той самий ключ: %USERPROFILE%\.android\waralarm-release.jks + app/android/key.properties (не в git).
 # Без секретів збірка зупиняється, щоб не випустити APK з чужим підписом.
+#
+# Google Play: той самий реліз має WarAlarm.aab (App Bundle) — його й завантажуєш у Play Console.
+# Номер збірки (versionCode) = 1000 + номер запуску: росте сам, Play приймає кожну нову збірку.
 name: Build Android (.apk)
 
 on:
@@ -65,15 +68,21 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build APK
+      - name: Build APK + App Bundle (Google Play)
         run: |
-          flutter build apk --release
+          BUILD=$((1000 + GITHUB_RUN_NUMBER))
+          echo "versionCode $BUILD"
+          flutter build apk --release --build-number=$BUILD
           cp build/app/outputs/flutter-apk/app-release.apk WarAlarm.apk
+          flutter build appbundle --release --build-number=$BUILD
+          cp build/app/outputs/bundle/release/app-release.aab WarAlarm.aab
 
       - uses: actions/upload-artifact@v4
         with:
           name: WarAlarm-apk
-          path: app/WarAlarm.apk
+          path: |
+            app/WarAlarm.apk
+            app/WarAlarm.aab
           retention-days: 14
 
       - name: Publish release apk-latest
@@ -87,9 +96,9 @@ jobs:
           git tag -f apk-latest "$GITHUB_SHA" && git push -f origin refs/tags/apk-latest
           for i in 1 2 3 4; do
             if gh release view apk-latest >/dev/null 2>&1; then
-              gh release upload apk-latest WarAlarm.apk --clobber && gh release edit apk-latest --title "$TITLE" --notes "$NOTES" --prerelease && exit 0
+              gh release upload apk-latest WarAlarm.apk WarAlarm.aab --clobber && gh release edit apk-latest --title "$TITLE" --notes "$NOTES" --prerelease && exit 0
             else
-              gh release create apk-latest WarAlarm.apk --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes "$NOTES" && exit 0
+              gh release create apk-latest WarAlarm.apk WarAlarm.aab --target "$GITHUB_SHA" --prerelease --title "$TITLE" --notes "$NOTES" && exit 0
             fi
             sleep $((10 * i))
           done

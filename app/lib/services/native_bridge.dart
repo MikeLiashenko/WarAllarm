@@ -62,6 +62,12 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  /// Гасить фонові сповіщення тривоги (🌙 і 🛰), що ще вібрують / звучать — «Стоп» у застосунку.
+  static void silence() {
+    if (!supported) return;
+    _ch.invokeMethod('silence').catchError((_) => null);
+  }
+
   static Future<void> openBatterySettings() async {
     if (!supported) return;
     try {

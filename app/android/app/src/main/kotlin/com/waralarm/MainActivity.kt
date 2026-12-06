@@ -1,7 +1,6 @@
 package com.waralarm
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -78,6 +77,7 @@ class MainActivity : FlutterActivity() {
                 (call.arguments as? Map<*, *>)?.let { Widgets.storeFromApp(this, it) }
                 result.success(null)
             }
+            "silence" -> { PlacesWatchService.silence(this); result.success(null) }
             "battery" -> { openBatterySettings(); result.success(null) }
             else -> result.notImplemented()
         }
@@ -142,6 +142,8 @@ class MainActivity : FlutterActivity() {
             "foreground" -> {
                 GeoWatchService.appForeground = call.arguments == true
                 PlacesWatchService.appForeground = call.arguments == true
+                // Застосунок відкрили — фонова тривога замовкає, далі веде сирена застосунку.
+                if (call.arguments == true) PlacesWatchService.silence(this)
                 result.success(null)
             }
             "battery" -> { openBatterySettings(); result.success(null) }
@@ -154,12 +156,13 @@ class MainActivity : FlutterActivity() {
         GeoWatchService.start(this)
     }
 
-    @SuppressLint("BatteryLife")
+    /** Список «Оптимізація батареї»: там обрати WarAlarm → «Не оптимізувати». Прямий запит
+     *  (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) Google Play не пропускає. */
     private fun openBatterySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        } catch (_: Exception) {
-            try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+        try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {}
         }
     }
 

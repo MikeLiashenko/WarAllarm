@@ -7,6 +7,7 @@ import '../domain/situation.dart';
 import '../models/map_target.dart';
 import '../models/monitored_place.dart';
 import '../services/alarm_service.dart';
+import '../services/native_bridge.dart';
 import 'map_data_controller.dart';
 import 'settings_controller.dart';
 
@@ -79,6 +80,20 @@ class AlarmController extends ChangeNotifier {
   DateTime? _calmSince; // when the level last turned calm (episode end)
   static const _calmToClear = Duration(seconds: 60);
 
+  /// Застосунок на екрані? Згорнутий / екран вимкнено — і ввімкнена фонова тривога (🌙 або 🛰):
+  /// своя сирена мовчить, говорить лише фонова служба — з режимом, який обрав користувач
+  /// («лише вібрація» — коротко, без звуку). Інакше, поки фонова служба тримає процес живим,
+  /// сирена застосунку вила б на повну на вимкненому планшеті (і на нараді).
+  bool _foreground = true;
+  bool get _bgMuted =>
+      !_foreground && (_settings.placesAlarm || _settings.backgroundAlarm);
+
+  void setForeground(bool v) {
+    if (v == _foreground) return;
+    _foreground = v;
+    _reevaluate();
+  }
+
   // --- user actions -----------------------------------------------------------
 
   /// "Я в укритті / Стоп" — the siren stops and STAYS off for this episode
@@ -88,6 +103,7 @@ class AlarmController extends ChangeNotifier {
     // Радіація — окреме підтвердження: тиша, доки сигнал не зникне.
     if (_nuclearRinging) _nuclearAcked = true;
     _svc.stopAll();
+    NativeBridge.silence(); // і фонове сповіщення, якщо воно ще вібрує / звучить
     _ringing = false;
     _impactRinging = false;
     _nuclearRinging = false;
@@ -136,7 +152,8 @@ class AlarmController extends ChangeNotifier {
         _ringing = true;
         _svc.stopAll();
         _svc.startSiren(
-          sound: _settings.soundAlerts,
+          // Радіація звучить і згорнутою, але «лише вібрація» фонового режиму шанує.
+          sound: _settings.soundAlerts && !(_bgMuted && _settings.placesAlarmMode == 'vibrate'),
           vibrate: _settings.vibration,
           volume: 1.0,
           cat: 'nuclear',
@@ -156,7 +173,14 @@ class AlarmController extends ChangeNotifier {
     // Найсильніший випадок: приліт/над районом за ≤7 км від обраного місця.
     // Після «Стоп» не повторюємо — користувач уже в укритті (епізод заглушено).
     if (!demo && _impactNearHome()) {
+      // Згорнуто: тривожила фонова служба — відкривши застосунок, сирену вже не вмикаємо.
+      if (_bgMuted) _silenced = true;
       final acked = _silenced;
+      if (_bgMuted && _impactRinging) {
+        _impactRinging = false;
+        _ringing = false;
+        _svc.stopAll();
+      }
       _calmSince = null; // a strike nearby is never "calm"
       _title = '💥 ПРИЛІТ ПОРУЧ';
       _detail = _impactDetail();
@@ -200,6 +224,9 @@ class AlarmController extends ChangeNotifier {
             ? 'warn'
             : 'calm';
     _ballistic = !targetAlarm && ball != null;
+    // Тривога почалась / триває згорнутою — її вже подала фонова служба (у режимі користувача).
+    // Відкриття застосунку не вмикає сирену зверху: «Звук вимкнено до відбою · Увімкнути».
+    if (_bgMuted && newLevel == 'alarm') _silenced = true;
     _enemyPpo = !demo && newLevel != 'alarm' && _enemyPpoPlace() != null;
 
     _title = switch (newLevel) {

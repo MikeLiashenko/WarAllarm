@@ -435,7 +435,7 @@ class _PlacesAlarmToggleState extends State<_PlacesAlarmToggle> {
           context: context,
           builder: (c) => AlertDialog(
             title: const Text('Щоб будило вночі'),
-            content: const Text('Вимкни для WarAlarm «оптимізацію батареї» — інакше телефон може приспати фонову тривогу.'),
+            content: const Text('Вимкни для WarAlarm «оптимізацію батареї» — інакше телефон може приспати фонову тривогу. У списку, що відкриється, обери «Усі застосунки» → WarAlarm → «Не оптимізувати».'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Пізніше')),
               FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Відкрити')),
@@ -462,8 +462,8 @@ class _PlacesAlarmToggleState extends State<_PlacesAlarmToggle> {
     final s = context.watch<SettingsController>();
     final status = !s.placesAlarm
         ? 'Застосунок сам стежитиме за твоїми місцями (з 🔔) навіть закритим і вночі: ціль ближче '
-            '${s.alarmRadiusKm.round()} км чи загроза балістики — телефон загуде або запікає, доки не торкнешся. '
-            'Сповіщення — від самого WarAlarm, ntfy не потрібен.'
+            '${s.alarmRadiusKm.round()} км чи загроза балістики — сирена, доки не торкнешся, або лише коротка '
+            'вібрація (~5 с, без жодного звуку). Сповіщення — від самого WarAlarm, ntfy не потрібен.'
         : [
             _st.running ? '🟢 Працює' : '⏸ Не працює — торкнись перемикача ще раз',
             if (!_st.notify) '🔕 сповіщення заборонені — дозволь у налаштуваннях телефону',
@@ -483,17 +483,7 @@ class _PlacesAlarmToggleState extends State<_PlacesAlarmToggle> {
         child: Text(status, style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
       ),
       if (s.placesAlarm) ...[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-          child: SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'sound', icon: Icon(Icons.volume_up_rounded), label: Text('Звук і вібрація')),
-              ButtonSegment(value: 'vibrate', icon: Icon(Icons.vibration_rounded), label: Text('Лише вібрація')),
-            ],
-            selected: {s.placesAlarmMode},
-            onSelectionChanged: (v) => s.setPlacesAlarmMode(v.first),
-          ),
-        ),
+        const _BgModeSelector(),
         _ToggleRow(
           icon: Icons.campaign_rounded,
           title: 'Офіційна тривога й відбій',
@@ -519,6 +509,39 @@ class _PlacesAlarmToggleState extends State<_PlacesAlarmToggle> {
           ),
       ],
     ]);
+  }
+}
+
+/// Як подає тривогу фонова служба (🌙 місця й 🛰 геопозиція — спільно): сирена, доки не торкнешся,
+/// або коротка вібрація ~5 с без звуку. Поки застосунок згорнутий, його власна сирена мовчить.
+class _BgModeSelector extends StatelessWidget {
+  const _BgModeSelector();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<SettingsController>();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'sound', icon: Icon(Icons.volume_up_rounded), label: Text('Звук і вібрація')),
+            ButtonSegment(value: 'vibrate', icon: Icon(Icons.vibration_rounded), label: Text('Лише вібрація')),
+          ],
+          selected: {s.placesAlarmMode},
+          onSelectionChanged: (v) => s.setPlacesAlarmMode(v.first),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            s.placesAlarmMode == 'vibrate'
+                ? 'У фоні: вібрація ~5 с, без жодного звуку — і для тривоги, і для відбою.'
+                : 'У фоні: сирена й вібрація, доки не торкнешся сповіщення.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+        ),
+      ]),
+    );
   }
 }
 
@@ -595,7 +618,7 @@ class _BackgroundAlarmToggleState extends State<_BackgroundAlarmToggle> {
         }
         if (mounted && !st.battery &&
             await _ask('Щоб будило вночі',
-                'Вимкни для WarAlarm «оптимізацію батареї» — інакше телефон може приспати стеження.',
+                'Вимкни для WarAlarm «оптимізацію батареї» — інакше телефон може приспати стеження. У списку обери «Усі застосунки» → WarAlarm → «Не оптимізувати».',
                 'Відкрити')) {
           await BackgroundAlarm.openBatterySettings();
         }
@@ -616,7 +639,7 @@ class _BackgroundAlarmToggleState extends State<_BackgroundAlarmToggle> {
 
   String _statusLine(SettingsController s) {
     if (!s.backgroundAlarm) {
-      return 'Телефон сам стежитиме, де ти, і гучно розбудить, коли ціль підлетить ближче '
+      return 'Телефон сам стежитиме, де ти, і розбудить, коли ціль підлетить ближче '
           '${s.alarmRadiusKm.round()} км — навіть коли застосунок закритий, а телефон заблоковано. '
           'Потрібен дозвіл на геопозицію.';
     }
@@ -649,6 +672,8 @@ class _BackgroundAlarmToggleState extends State<_BackgroundAlarmToggle> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
           child: Text(_statusLine(s), style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
         ),
+        // Режим спільний з «Фоновою тривогою по моїх місцях» — там він уже показаний.
+        if (s.backgroundAlarm && !s.placesAlarm) const _BgModeSelector(),
         if (s.backgroundAlarm && !_st.battery)
           Align(
             alignment: Alignment.centerLeft,

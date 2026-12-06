@@ -45,6 +45,16 @@ class AlarmService {
     }
   }
 
+  // Start / stop run strictly one after another. Without it a «Стоп» pressed while a start was
+  // still awaiting (player, vibrator) got lost: the siren or the endless vibration kept going
+  // and only the next on/off cycle silenced it.
+  Future<void> _queue = Future<void>.value();
+  Future<void> _serial(Future<void> Function() op) {
+    final next = _queue.then((_) => op()).catchError((Object e) => debugPrint('alarm op failed: $e'));
+    _queue = next;
+    return next;
+  }
+
   /// Start the continuous air-raid siren + vibration + keep the screen awake.
   /// [cat] picks the per-kind wail (shahed/missile/balist/kab/avia/other).
   Future<void> startSiren({
@@ -53,6 +63,15 @@ class AlarmService {
     double? volume,
     String? cat,
     bool impact = false, // приліт над домом — окремий звук + жорсткіша вібрація
+  }) =>
+      _serial(() => _startSiren(sound: sound, vibrate: vibrate, volume: volume, cat: cat, impact: impact));
+
+  Future<void> _startSiren({
+    required bool sound,
+    required bool vibrate,
+    double? volume,
+    String? cat,
+    bool impact = false,
   }) async {
     if (volume != null) _volume = volume.clamp(0.0, 1.0);
     await _keepAwake(true);
@@ -106,18 +125,16 @@ class AlarmService {
     } catch (_) {}
   }
 
-  /// Stop everything: siren, vibration, wakelock.
-  Future<void> stopAll() async {
-    _fade?.cancel();
-    if (_sirenOn) {
-      _sirenOn = false;
-      try {
-        await _siren.stop();
-      } catch (_) {}
-    }
-    await _stopVibration();
-    await _keepAwake(false);
-  }
+  /// Stop everything: siren, vibration, wakelock. Always really stops — whatever the flags say.
+  Future<void> stopAll() => _serial(() async {
+        _fade?.cancel();
+        _sirenOn = false;
+        try {
+          await _siren.stop();
+        } catch (_) {}
+        await _stopVibration();
+        await _keepAwake(false);
+      });
 
   // --- vibration --------------------------------------------------------------
 
@@ -143,8 +160,7 @@ class AlarmService {
   }
 
   Future<void> _stopVibration() async {
-    if (!_vibrating) return;
-    _vibrating = false;
+    _vibrating = false; // cancel even if we think it's off: a stray repeat must never keep buzzing
     try {
       await Vibration.cancel();
     } catch (_) {}
@@ -162,6 +178,7 @@ class AlarmService {
 
   Future<void> dispose() async {
     await stopAll();
+    await _queue;
     await _siren.dispose();
     await _ping.dispose();
   }

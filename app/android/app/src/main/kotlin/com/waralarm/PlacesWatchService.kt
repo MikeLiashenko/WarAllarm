@@ -26,8 +26,9 @@ import kotlin.math.roundToInt
  * 🌙 «Фонова тривога» — the app's own background alarm for the user's places (no location needed).
  * Off by default; when turned on it keeps running with the app closed / phone locked (foreground
  * service), comes back after a reboot, and every 30 s reads the WarAlarm Firebase state itself:
- *   • 🔴 a target within the alarm radius of a place → loud alarm (sound + vibration, or vibration
- *     only), insistent until touched — wakes you at night; all-clear after a quiet minute;
+ *   • 🔴 a target within the alarm radius of a place → alarm: «sound» — alarm sound + vibration,
+ *     insistent until touched (wakes you at night); «vibrate» — ~5 s of vibration, no sound at all
+ *     (nor on the info notifications) — fit for a meeting; all-clear after a quiet minute;
  *   • ☄ ballistic threat in a place's oblast → loud alarm too;
  *   • official alarm / all-clear in a place's raion → an ordinary notification.
  * These are WarAlarm's own notifications — no ntfy needed. While the app is open it stays
@@ -40,14 +41,43 @@ class PlacesWatchService : Service() {
         const val K_ENABLED = "enabled"
         private const val CH_WATCH = "bg_watch"
         private const val CH_LOUD = "bg_alarm_sound_v1"
-        private const val CH_VIBRO = "bg_alarm_vibro_v1"
+        // v2: ~5 s, not insistent (v1 buzzed for minutes, until touched).
+        const val CH_VIBRO = "bg_alarm_vibro_v2"
         private const val CH_INFO = "bg_info"
+        /** Офіційна тривога / відбій у режимі «лише вібрація» — без звуку сповіщення. */
+        const val CH_INFO_QUIET = "bg_info_quiet_v1"
+        /** Коротка вібрація тривоги «лише вібрація», ≈5 с. */
+        val VIBRO_PATTERN = longArrayOf(0, 1000, 400, 1000, 400, 1000, 400, 800)
+        val INFO_QUIET_PATTERN = longArrayOf(0, 300, 200, 300)
         private const val ID_WATCH = 5101
 
         @Volatile var running = false
         @Volatile var appForeground = false
 
         fun prefs(c: Context): SharedPreferences = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        fun createQuietInfoChannel(nm: NotificationManager) {
+            if (Build.VERSION.SDK_INT < 26) return
+            nm.createNotificationChannel(NotificationChannel(CH_INFO_QUIET, "Тривоги й відбої (без звуку)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Тривога й відбій у режимі «лише вібрація»"
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = INFO_QUIET_PATTERN
+            })
+        }
+
+        /** «Лише вібрація» — і для 🌙 місць, і для 🛰 геопозиції. */
+        fun vibrateOnly(c: Context) = prefs(c).getString("mode", "sound") == "vibrate"
+
+        /** Гасить фонові тривоги, що ще звучать / вібрують («Стоп» у застосунку, застосунок відкрили). */
+        fun silence(c: Context) {
+            val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            try {
+                for (sbn in nm.activeNotifications)
+                    if (sbn.id in 5200..5249 || sbn.id in 5400..5655) nm.cancel(sbn.id)
+            } catch (_: Exception) {}
+            GeoWatchService.silence(c)
+        }
 
         fun start(c: Context): Boolean = try {
             ContextCompat.startForegroundService(c, Intent(c, PlacesWatchService::class.java)); true
@@ -125,7 +155,7 @@ class PlacesWatchService : Service() {
         if (places.isEmpty()) { updateWatch("Немає місць — додай їх у «Мої місця» й увімкни 🔔"); return }
         val now = System.currentTimeMillis()
         val radius = p.getFloat("radius", 25f).toDouble()
-        val loudMode = p.getString("mode", "sound") != "vibrate"
+        val loudMode = !vibrateOnly(this)
         val official = p.getBoolean("official", true)
         val quiet = appForeground // the app is open: its own siren speaks
 
@@ -160,7 +190,7 @@ class PlacesWatchService : Service() {
                 if (now - since >= 60_000) { // ціль на межі зони «блимає» — відбій після хвилини тиші
                     smartOn[pl.name] = false; calmSince.remove(pl.name)
                     cancel(5200 + i)
-                    if (!quiet) notifyInfo(5250 + i, "🟢 Відбій — ${pl.name}", "Поруч чисто. До офіційного відбою — уважно.")
+                    if (!quiet) notifyInfo(5250 + i, "🟢 Відбій — ${pl.name}", "Поруч чисто. До офіційного відбою — уважно.", loudMode)
                 }
             }
             // 🔴/🟢 Офіційна тривога в районі місця.
@@ -171,10 +201,10 @@ class PlacesWatchService : Service() {
                 if (lvl != null && was == null) {
                     officialOn[pl.name] = lvl
                     if (!quiet && !first) notifyInfo(5300 + i, "${if (lvl == "red") "🔴 Повітряна тривога" else "🟡 Жовтий рівень"} — ${pl.name}",
-                        "${pl.raion.ifEmpty { "Твій район" }}: прямуй в укриття.")
+                        "${pl.raion.ifEmpty { "Твій район" }}: прямуй в укриття.", loudMode)
                 } else if (lvl == null && was != null) {
                     officialOn.remove(pl.name)
-                    if (!quiet) notifyInfo(5300 + i, "🟢 Відбій тривоги — ${pl.name}", "${pl.raion.ifEmpty { "Твій район" }}: відбій. Бережи себе 💙")
+                    if (!quiet) notifyInfo(5300 + i, "🟢 Відбій тривоги — ${pl.name}", "${pl.raion.ifEmpty { "Твій район" }}: відбій. Бережи себе 💙", loudMode)
                 }
             }
             lines += "${pl.name}: " + when {
@@ -222,13 +252,15 @@ class PlacesWatchService : Service() {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
         })
+        try { nm.deleteNotificationChannel("bg_alarm_vibro_v1") } catch (_: Exception) {}
         nm.createNotificationChannel(NotificationChannel(CH_VIBRO, "Тривога (лише вібрація)", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Ціль поруч або загроза балістики — вібрацією, без звуку"
+            description = "Ціль поруч або загроза балістики — коротка вібрація (~5 с), без звуку"
             setSound(null, null)
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 1000, 500, 1000, 500, 1000, 500, 1000)
+            vibrationPattern = VIBRO_PATTERN
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         })
+        createQuietInfoChannel(nm)
         nm.createNotificationChannel(NotificationChannel(CH_INFO, "Тривоги й відбої", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Офіційна тривога й відбій у районах твоїх місць"
         })
@@ -269,15 +301,19 @@ class PlacesWatchService : Service() {
             .setContentIntent(GeoWatchService.openAppIntent(this, 12))
             .setFullScreenIntent(GeoWatchService.openAppIntent(this, 13), true)
         if (sound) b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)).setVibrate(longArrayOf(0, 800, 400, 800, 400, 800))
-        else b.setSilent(false).setVibrate(longArrayOf(0, 1000, 500, 1000, 500, 1000, 500, 1000))
+        else b.setSound(null).setVibrate(VIBRO_PATTERN)
         val n = b.build()
-        n.flags = n.flags or Notification.FLAG_INSISTENT // звучить / вібрує, доки не торкнешся — щоб розбудило
+        // Звук — повторюється, доки не торкнешся (щоб розбудило вночі). «Лише вібрація» — один раз, ~5 с:
+        // FLAG_INSISTENT тут вібрував хвилинами.
+        if (sound) n.flags = n.flags or Notification.FLAG_INSISTENT
         try { nm.notify(id, n) } catch (_: Exception) {}
     }
 
-    private fun notifyInfo(id: Int, title: String, text: String) {
+    private fun notifyInfo(id: Int, title: String, text: String, sound: Boolean) {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        val n = NotificationCompat.Builder(this, CH_INFO)
+        val b = NotificationCompat.Builder(this, if (sound) CH_INFO else CH_INFO_QUIET)
+        if (!sound) b.setSound(null).setVibrate(INFO_QUIET_PATTERN)
+        val n = b
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)

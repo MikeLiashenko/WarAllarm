@@ -56,6 +56,8 @@ class GeoWatchService : Service(), LocationListener {
         private const val CH_WATCH = "geo_watch"
         private const val CH_ALARM = "geo_alarm_v1"
         private const val CH_CLEAR = "geo_clear"
+        /** «Лише вібрація» (спільний режим з 🌙): ~5 с вібрації, без звуку. */
+        private const val CH_ALARM_VIBRO = "geo_alarm_vibro_v1"
         private const val ID_WATCH = 4101
         private const val ID_ALARM = 4102
         private const val ID_CLEAR = 4103
@@ -89,6 +91,10 @@ class GeoWatchService : Service(), LocationListener {
             try { c.stopService(Intent(c, GeoWatchService::class.java)) } catch (_: Exception) {}
             val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(ID_ALARM); nm.cancel(ID_RESUME)
+        }
+
+        fun silence(c: Context) {
+            try { (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(ID_ALARM) } catch (_: Exception) {}
         }
 
         fun km(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Double {
@@ -287,6 +293,14 @@ class GeoWatchService : Service(), LocationListener {
             vibrationPattern = longArrayOf(0, 800, 400, 800, 400, 800)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         })
+        nm.createNotificationChannel(NotificationChannel(CH_ALARM_VIBRO, "Тривога поруч (лише вібрація)", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Ціль у твоїй зоні — коротка вібрація (~5 с), без звуку"
+            setSound(null, null)
+            enableVibration(true)
+            vibrationPattern = PlacesWatchService.VIBRO_PATTERN
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+        PlacesWatchService.createQuietInfoChannel(nm)
         nm.createNotificationChannel(NotificationChannel(CH_CLEAR, "Відбій", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Ціль вилетіла з твоєї зони"
         })
@@ -312,7 +326,8 @@ class GeoWatchService : Service(), LocationListener {
     private fun notifyAlarm(what: String, radius: Double) {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val text = (if (what.isNotEmpty()) "🎯 $what\n" else "") + "Ціль ближче ${radius.roundToInt()} км від тебе. В укриття! Подалі від вікон."
-        val n = NotificationCompat.Builder(this, CH_ALARM)
+        val sound = !PlacesWatchService.vibrateOnly(this)
+        val b = NotificationCompat.Builder(this, if (sound) CH_ALARM else CH_ALARM_VIBRO)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("🔴 ТРИВОГА поруч")
             .setContentText(text)
@@ -320,19 +335,21 @@ class GeoWatchService : Service(), LocationListener {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-            .setVibrate(longArrayOf(0, 800, 400, 800, 400, 800))
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(this, 2))
             .setFullScreenIntent(openAppIntent(this, 3), true)
-            .build()
-        n.flags = n.flags or Notification.FLAG_INSISTENT // звучить, доки не торкнешся — щоб розбудило
+        if (sound) b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)).setVibrate(longArrayOf(0, 800, 400, 800, 400, 800))
+        else b.setSound(null).setVibrate(PlacesWatchService.VIBRO_PATTERN)
+        val n = b.build()
+        // Звук — доки не торкнешся (щоб розбудило); «лише вібрація» — один раз, ~5 с.
+        if (sound) n.flags = n.flags or Notification.FLAG_INSISTENT
         try { nm.notify(ID_ALARM, n) } catch (_: Exception) {}
     }
 
     private fun notifyClear() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        val n = NotificationCompat.Builder(this, CH_CLEAR)
+        val quiet = PlacesWatchService.vibrateOnly(this)
+        val n = NotificationCompat.Builder(this, if (quiet) PlacesWatchService.CH_INFO_QUIET else CH_CLEAR)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("🟢 Відбій — поруч чисто")
             .setContentText("Ціль вилетіла з твоєї зони. До офіційного відбою — уважно.")
