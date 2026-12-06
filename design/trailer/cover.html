@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8">
+<!-- Обкладинка трейлера. Рендер: node cover.js <тека> (у теці — shots/ з liveshots_mp.js та icon.png) -->
+<style>
+  @font-face{font-family:R;font-weight:500;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Medium.ttf')}
+  @font-face{font-family:R;font-weight:700;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Bold.ttf')}
+  @font-face{font-family:R;font-weight:900;src:url('file:///C:/Work/WarAlarm/src/Reader/assets/Roboto-Black.ttf')}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:960px;height:540px;overflow:hidden;background:#05070B;color:#ECF0F5;font-family:R,"Segoe UI Emoji",sans-serif}
+  .a{position:absolute}
+  #map{left:120px;top:-30px;width:1000px;height:563px;filter:saturate(1.15) contrast(1.05)}
+  #shade{inset:0;background:linear-gradient(90deg,#05070B 0%,rgba(5,7,11,.96) 30%,rgba(5,7,11,.55) 52%,rgba(5,7,11,.15) 75%,rgba(5,7,11,.35) 100%)}
+  #shade2{inset:0;background:linear-gradient(180deg,rgba(5,7,11,.5) 0%,rgba(5,7,11,0) 25%,rgba(5,7,11,0) 70%,rgba(5,7,11,.85) 100%)}
+  #glow{left:520px;top:20px;width:520px;height:520px;border-radius:50%;background:radial-gradient(circle,rgba(255,50,50,.42),rgba(255,50,50,0) 62%)}
+  #glowb{left:-160px;top:40px;width:560px;height:560px;border-radius:50%;background:radial-gradient(circle,rgba(76,147,255,.22),rgba(76,147,255,0) 62%)}
+  .br{width:30px;height:30px;border-color:rgba(236,240,245,.7);border-style:solid}
+  #live{left:40px;top:28px;font-size:12px;font-weight:900;letter-spacing:3px;color:#FF5A5A}
+  #stamp{right:40px;top:28px;font-size:11px;font-weight:700;letter-spacing:3px;color:#9AA5B4}
+  #logo{left:52px;top:92px;width:92px;height:92px;filter:drop-shadow(0 10px 30px rgba(76,147,255,.45))}
+  #name{left:48px;top:192px;font-weight:900;font-size:96px;letter-spacing:-3.5px;line-height:1;text-shadow:0 8px 40px rgba(0,0,0,.8)}
+  #tag{left:54px;top:300px;font-weight:900;font-size:19px;letter-spacing:10px;color:#FFD400}
+  #line{left:54px;top:344px;font-weight:900;font-size:30px;line-height:1.12;letter-spacing:-.5px;text-shadow:0 4px 24px rgba(0,0,0,.9)}
+  #chip{left:54px;top:440px;display:flex;gap:10px;align-items:center}
+  #chip .t{background:#FF3B3B;color:#fff;font-weight:900;font-size:15px;letter-spacing:4px;padding:8px 14px 8px 16px;border-radius:8px;box-shadow:0 8px 30px rgba(255,59,59,.45)}
+  #chip .d{font-weight:700;font-size:15px;color:#C4CCD7;letter-spacing:1px}
+  #stage{left:0;top:0;width:960px;height:540px;perspective:1100px}
+  .phone{position:absolute;width:236px;height:407px;border-radius:34px;background:#0A0D12;padding:8px;box-shadow:0 40px 90px rgba(0,0,0,.85),0 0 0 1.5px #3A4452}
+  .scr{position:relative;width:100%;height:100%;overflow:hidden;border-radius:27px}
+  .scr img{width:100%;height:100%;object-fit:cover;display:block}
+  .notch{position:absolute;left:50%;top:14px;width:70px;height:18px;margin-left:-35px;border-radius:10px;background:#000}
+  .glare{position:absolute;inset:0;border-radius:34px;background:linear-gradient(115deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.13) 42%,rgba(255,255,255,0) 54%)}
+  #ph1{left:690px;top:74px;transform:translateZ(-140px) rotateY(-28deg) rotateX(6deg)}
+  #ph2{left:548px;top:62px;transform:rotateY(-18deg) rotateX(5deg) rotateZ(-2deg)}
+  .alarm{position:absolute;inset:0;background:linear-gradient(180deg,#6A0E14,#1A0507);display:flex;flex-direction:column;align-items:center;padding-top:58px;text-align:center}
+  #notif{left:470px;top:392px;width:330px;background:rgba(28,33,42,.97);border:1px solid #3A4452;border-radius:16px;padding:12px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 20px 50px rgba(0,0,0,.7);transform:rotate(-2deg)}
+  #notif .ic{width:40px;height:40px;border-radius:10px;flex:none;background:url(icon.png) center/cover}
+  #notif .x{font-size:12px;color:#9AA5B4} #notif .b{font-weight:900;font-size:16px;margin-top:2px} #notif .s{font-size:13px;color:#C4CCD7;margin-top:2px}
+  #vign{inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 60%,rgba(0,0,0,.55) 100%)}
+</style></head><body>
+<img id="map" class="a" src="shots/d3w/0090.png">
+<div id="shade" class="a"></div><div id="shade2" class="a"></div>
+<div id="glowb" class="a"></div><div id="glow" class="a"></div>
+<div id="stage" class="a">
+  <div class="phone" id="ph1"><div class="scr"><img src="file:///C:/Work/WarAlarm/design/play/screenshots/phone/02_karta.png"></div><div class="notch"></div><div class="glare"></div></div>
+  <div class="phone" id="ph2"><div class="scr"><div class="alarm">
+    <div style="font-size:46px">🚨</div><div style="font-weight:900;font-size:36px;margin-top:8px;color:#FF8080">ТРИВОГА</div><div style="font-size:15px;font-weight:700;margin-top:2px">поруч — твій район</div>
+    <div style="margin-top:26px;font-size:17px;font-weight:700">🛵 Шахед за 9 км</div><div style="font-size:14px;color:#FFC4C4;margin-top:4px">підліт ~3 хв · ⭐ 4/5</div>
+    <div style="margin-top:22px;font-size:15px;font-weight:800">➤ В укриття. Подалі від вікон.</div>
+    <div style="margin-top:30px;width:150px;padding:11px 0;border-radius:999px;background:#FF4D4D;font-weight:900;font-size:16px">СТОП</div>
+  </div></div><div class="notch"></div><div class="glare"></div></div>
+</div>
+<div id="notif" class="a"><div class="ic"></div><div><div class="x">WarAlarm · зараз</div><div class="b">🔴 Ціль у твоєму радіусі</div><div class="s">Шахед за 9 км · курс на тебе</div></div></div>
+<div id="vign" class="a"></div>
+<div class="a br" style="left:20px;top:18px;border-width:2px 0 0 2px"></div><div class="a br" style="right:20px;top:18px;border-width:2px 2px 0 0"></div>
+<div class="a br" style="left:20px;bottom:18px;border-width:0 0 2px 2px"></div><div class="a br" style="right:20px;bottom:18px;border-width:0 2px 2px 0"></div>
+<div id="live" class="a">● НАЖИВО</div><div id="stamp" class="a">ЖИВА КАРТА · 3D</div>
+<img id="logo" class="a" src="icon.png">
+<div id="name" class="a">WarAlarm</div>
+<div id="tag" class="a">РОЗУМНА ТРИВОГА</div>
+<div id="line" class="a">Знає, що летить<br><span style="color:#FF5A5A">саме до тебе.</span></div>
+<div id="chip" class="a"><div class="t"><span style="display:inline-block;width:0;height:0;border-left:12px solid #fff;border-top:7px solid transparent;border-bottom:7px solid transparent;margin-right:10px;vertical-align:-1px"></span>ТРЕЙЛЕР</div><div class="d">3:00 · 1080p</div></div>
+</body></html>
