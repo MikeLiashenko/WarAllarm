@@ -815,6 +815,12 @@ public sealed class SourceHub
         return rep;
     }
 
+    // «припинила існування. ⏎ попередньо був циркон з Курської», «Ракета зникла в межах Ічні» — мінус ракеті, хоч
+    // останньою канал писав про реактивний шахед (6.12 14:56 @PhantomChe: мінус пішов шахеду біля Десни).
+    static bool RocketPost(string text) =>
+        Regex.IsMatch(text, @"ракет|циркон|кинджал|кинжал|балісти|баллист|іскандер|искандер|швидкісн|скоростн", RegexOptions.IgnoreCase)
+        && !Regex.IsMatch(text, @"шахед|шахід|бпла|дрон|реактивн|мопед|каб(?!\p{L})", RegexOptions.IgnoreCase);
+
     /// Основний вхід: повідомлення з каналу каталогу. Спершу — рядки-статуси («мінус», «-1»,
     /// «кружляє»), решта поста («Цей мінус. ⏎ Реактив на Дніпро») йде у звичайний розбір.
     public HubResult Process(SourceInfo src, string text, DateTime at)
@@ -857,7 +863,7 @@ public sealed class SourceHub
                 if (lost is { } gone)
                 {
                     if (_lastPlaced.TryGetValue(src.User, out var lg) && at - lg.at <= StatusTtl)
-                        statuses.Add(new(lg.pos, lg.place, lg.kind, gone, false, Lost: true));
+                        statuses.Add(new(lg.pos, lg.place, RocketPost(text) ? ThreatKind.Missile : lg.kind, gone, false, Lost: true));
                     continue;
                 }
                 bool circling = shot is null && named is null && Slang.CirclingStatus(line);
@@ -865,7 +871,7 @@ public sealed class SourceHub
                 if (named is not null && Locate(named, null, src, false, out _) is { } ng)
                     statuses.Add(new((ng.lat, ng.lon), ng.name, ThreatKind.Target, Slang.ShotPlaceCount(line), false));
                 else if (_lastPlaced.TryGetValue(src.User, out var lp) && at - lp.at <= StatusTtl)
-                    statuses.Add(new(lp.pos, lp.place, lp.kind, shot ?? (circling ? 0 : 1), circling));
+                    statuses.Add(new(lp.pos, lp.place, !circling && RocketPost(text) ? ThreatKind.Missile : lp.kind, shot ?? (circling ? 0 : 1), circling));
             }
             // «Ударный курсом на Старый Салтов ⏎ 🟡не фиксируется», «Далее Ч. Лозовая ⏎ Upd, Не фиксируется» — ціль
             // з цього поста вже загубили: не ставимо її (і гасимо, якщо канал назвав її раніше).
@@ -1137,6 +1143,10 @@ public sealed class SourceHub
                         g = hg;
                     // «🏍 Чернігів: Реактивний БпЛА в напрямку міста», «Суми - вибухи. Ще БПЛА над містом».
                     else if (cityWord && HeadCity(clean) is { } hc) g = hc;
+                    // Міський канал: «Швидкісна на МІСТО‼️» (@monitor1654), «Цель на город» (@cxidua) — це Харків, навіть якщо
+                    // щойно писали про шахед біля Берестина (5.12 11:46: ракету на Харків поставило в Берестин).
+                    else if (ofCity && HomeCity.TryGetValue(src.User, out var home) && Locate(home, null, src, false, out _) is { } hm)
+                        g = hm;
                     else if (ofCity && _lastPlaced.TryGetValue(src.User, out var lastP) && at - lastP.at <= StatusTtl)
                         g = (lastP.place, lastP.pos.lat, lastP.pos.lon);
                     else
@@ -1499,6 +1509,14 @@ public sealed class SourceHub
     }
 
     // «Місто» в пості регіонального каналу — його обласний центр (Донеччина — Краматорськ).
+    // «на місто / на город» у каналі одного міста — саме це місто, а не останнє село, про яке писав канал.
+    static readonly Dictionary<string, string> HomeCity = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["monitor1654"] = "Харків", ["tlknewsua"] = "Харків", ["cxidua"] = "Харків", ["kharkivlife"] = "Харків", ["Karkivw"] = "Харків",
+        ["kharkov_media"] = "Харків", ["place_kharkiv"] = "Харків", ["NochnojDozorKh"] = "Харків", ["Nablydatel_Dozor"] = "Харків",
+        ["nikalert"] = "Нікополь", ["kremen_sv"] = "Кременчук", ["korostentoday"] = "Коростень", ["kramatorsk_radar"] = "Краматорськ",
+    };
+
     static readonly Dictionary<string, string> Capitals = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Харківська"] = "Харків", ["Київська"] = "Київ", ["Сумська"] = "Суми", ["Дніпропетровська"] = "Дніпро",

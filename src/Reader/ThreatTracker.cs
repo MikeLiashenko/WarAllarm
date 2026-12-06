@@ -174,6 +174,21 @@ public sealed class ThreatTracker
         }
         // Ракети/балістика: місцевий монітор («Ціль 🚀», «4 цілі») пише про ту саму атаку, що й усі
         // («Балістика на Київ ×6») — одна група, а не дві (25.11: на карті «×6» і «×8» одних і тих самих).
+        // Одиночна швидкісна ціль, яку веде всеукраїнський трекер (6.12: «Ціль на Чернігівщині» у київського монітора
+        // стала ще однією «крилатою» над Черніговом), або щойно зникла — не нова мітка.
+        if (e.Kind is ThreatKind.Missile or ThreatKind.Ballistic && !AnotherRocket.IsMatch(e.Raw)
+            && !Regex.IsMatch(e.Raw, @"(?<!\d)(?:[2-9]|\d{2})\s*(?:ракет|ціл|балістик)", RegexOptions.IgnoreCase))
+        {
+            var zp = pos ?? ZoneCenter(zone);
+            if (Deep(zp) && FastJustGone(zp, now)) return null;
+            // «Ціль на Чернігівщині» у київського монітора — про ту саму ракету, де б над областю вона не була.
+            if (isNew && Deep(zp) && LoneFast(zp, now, nearOk: true, anyDir: e.Tier == KhTier.FarOblast) is { } loneZ)
+            {
+                loneZ.MyArea |= e.Tier == KhTier.MyArea;
+                loneZ.LastUpdate = now;
+                return new TrackUpdate(loneZ, false, TrackSound.None, Note(loneZ));
+            }
+        }
         if (isNew && e.Kind is ThreatKind.Missile or ThreatKind.Ballistic
             && NearRocketUa(pos ?? ZoneCenter(zone), now) is { } uaR)
         {
@@ -283,8 +298,14 @@ public sealed class ThreatTracker
             var kseg = ev.Kind == ThreatKind.Missile && IsHyper(ev.Extra) ? "Hyper" : ev.Kind.ToString();
             var key = approx ? $"UA:обл:{gp.name}:{(ev.City ?? "").ToLowerInvariant()}:{kseg}" : $"UA:{gp.name}:{kseg}";
             var placeKey = key;
+            bool fastEv = FastEvent(ev, pos, now), fastMerged = false;
+            // Одиночна швидкісна ціль щойно зникла / збита — це запізнілий перепост про неї, а не нова ракета.
+            if (fastEv && FastJustGone(pos, now)) return null;
             if (_alias.TryGetValue(key, out var aliased) && _active.ContainsKey(aliased)) key = aliased;
             bool isNew = !_active.TryGetValue(key, out var t);
+            // КАБ / «ціль» з таким ключем уже є, але це та сама швидкісна ціль, що летить далі (не нова мітка).
+            if (!isNew && fastEv && t!.Kind is ThreatKind.Kab or ThreatKind.Target && LoneFast(pos, now, true, raw: ev.Raw) is { } lone0 && lone0 != t)
+            { isNew = true; key = placeKey + "#fast"; }
             // Ціль з цього місця вже полетіла далі. Пост услід від іншого каналу (до 90 с) її не
             // повертає назад; пізніший чи «нова шаболда» — це вже інша ціль, а не та сама мітка.
             if (!isNew && !approx && t!.LastPlace is { Length: > 0 } was && was != place)
@@ -310,6 +331,27 @@ public sealed class ThreatTracker
             // ставало новою міткою, а стара висіла «примарою» 15 хв без оновлень (і курсу
             // не було — лише здогадка «вглиб країни»). Тепер шукаємо попередника.
             bool movedGroup = false;
+            // Одна швидкісна ціль: «КАБ на Конотоп», «Швидкісна на Ічню», «Ракета курсом на Київ», «Циркон повз Ніжин» —
+            // це та сама ракета, що вже летить (не нова мітка іншого типу).
+            // «Ракета на Чернігівщину» (центр області) мітку не рухає — курс не перевіряємо.
+            if (isNew && fastEv && LoneFast(pos, now, nearOk: true, anyDir: approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal), raw: ev.Raw) is { } lone)
+            {
+                _active.Remove(key);
+                UpgradeFast(lone, ev);
+                if (approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal))
+                {
+                    // «Ракета на Чернігівщину» — підтверджує, що летить, але мітку в центр області не переставляє.
+                    _alias.Remove(placeKey);
+                    lone.LastUpdate = now;
+                    _lastRaw[lone.Id] = ev.Raw;
+                    return new TrackUpdate(lone, false, TrackSound.None, Note(lone));
+                }
+                t = lone;
+                _alias[placeKey] = lone.Id;
+                isNew = false;
+                fastMerged = true;
+                AbsorbOnPath(lone, pos, now);
+            }
             // «3 біля Києва», «Реактивні БпЛА над містом!» — про все місто, а ці дрони вже стоять точними мітками
             // в ньому й під ним (28.11 16:54: три реактивні — і ще одна мітка «Київ ×3» у центрі). Нова мітка
             // «місто» — лише коли бортів поруч менше, ніж названо. До пошуку попередника: інакше «Київ» підхоплює
@@ -464,6 +506,8 @@ public sealed class ThreatTracker
             }
             UpdateOrbit(t, ev.Raw, !isNew && prevPos is { } sp && ThreatGeo.Km(sp, pos) <= 3, now, approx);
             t.LastUpdate = now;
+            if (_lastRaw.Count > 2000) _lastRaw.Clear();
+            _lastRaw[t.Id] = ev.Raw;
             t.Hits.Add(ev.City ?? gp.name);
             // Група ракет, що переїхала: «на Чорноморськ» без числа не зменшує «7х» групи.
             t.Count = movedGroup ? Math.Max(t.Count, Math.Max(1, ev.Count)) : ev.Count > 0 ? ev.Count : 1;
@@ -483,11 +527,12 @@ public sealed class ThreatTracker
                 && (LaunchSites.Resolve(ev.From) is { } mf ? (mf.lat, mf.lon) : GroupStart(t, pos, now) ?? EnemyEdge(pos)) is { } mStart
                 && ThreatGeo.Km(mStart, pos) >= 3)
                 t.Approach = mStart;
-            else if (!approx && ev.Kind is ThreatKind.Drone or ThreatKind.Missile or ThreatKind.Target
-                && ThreatParser.HeadingTo(ev.Raw, ev.City ?? gp.name))
+            else if (!approx && (ev.Kind is ThreatKind.Drone or ThreatKind.Missile or ThreatKind.Target || fastMerged)
+                && (ThreatParser.HeadingTo(ev.Raw, ev.City ?? gp.name) || fastMerged && drawnBefore is not null))
             {
                 // Ракета вже летить (мітка від кордону) — наступний пост не підсуває її за 60 км до цілі.
-                double cap = drawnBefore is not null && t.Kind == ThreatKind.Missile && !Rszv(t, ev) ? 600 : MaxApproachKm(t.Kind);
+                // Одиночна швидкісна летить від того місця, де її видно, до щойно названого (не стрибає).
+                double cap = drawnBefore is not null && (t.Kind == ThreatKind.Missile && !Rszv(t, ev) || fastMerged) ? 600 : MaxApproachKm(t.Kind);
                 var start = NotFarther(drawnBefore ?? ApproachStart(ev, t, pos), pos, cap);
                 if (ThreatGeo.Km(start, pos) >= 3) t.Approach = start;
             }
@@ -556,6 +601,22 @@ public sealed class ThreatTracker
             var just = _active.Values.FirstOrDefault(t => t.DownAt != default && now - t.DownAt < TimeSpan.FromSeconds(90)
                                                           && t.DownBy != channel && t.Pos is not null && t.DrawPos(now) is not null && Off(t, at, now) <= 15);
             if (just is not null) return just;
+            // Одиночна швидкісна ціль («Зникла», «Ракета не фіксується», «припинила існування… був циркон»): вона одна
+            // на сотні км, а місце каналу — де він писав востаннє (6.12: мінус пішов реактивному шахеду біля Десни).
+            bool rocket = kind is ThreatKind.Missile or ThreatKind.Ballistic && Deep(at) && !Wave(now);
+            if (rocket && _active.Values.FirstOrDefault(t => LoneKind(t) && t.Zone == "UA" && t.Down && now - t.DownAt < TimeSpan.FromSeconds(90)
+                                                            && t.Pos is not null && Off(t, at, now) <= LoneFastKm) is { } justFast)
+                return justFast;
+            if (rocket && LoneFast(at, now, anyDir: true) is { } fast && !_active.Values.Any(t => t.Kind == kind && t != fast && t.Zone == "UA" && !t.Down && !t.Launch
+                                                                                    && t.Pos is not null && t.DrawPos(now) is not null && Off(t, at, now) <= 60))
+            {
+                fast.DownAt = now; fast.DownBy = channel;
+                fast.Down = true; fast.AltNote = lost ? "зникла з радарів" : "збито"; fast.AltAt = now;
+                fast.Stage = TrackStage.Passed;
+                fast.LastUpdate = now;
+                _fastGone.Add((fast.DrawPos(now) ?? fast.Pos!.Value, now));
+                return fast;
+            }
             var near = _active.Values
                 .Where(t => t.Kind is ThreatKind.Drone or ThreatKind.Target or ThreatKind.Missile or ThreatKind.Fpv
                             && !t.Launch && !t.Down && t.Pos is not null && t.DrawPos(now) is not null && Off(t, at, now) <= 60)
@@ -566,6 +627,7 @@ public sealed class ThreatTracker
             near.DownAt = now; near.DownBy = channel;
             if (near.Amount > count) { near.Count = near.Amount - count; near.Trim = 0; return near; }
             near.Down = true; near.AltNote = lost ? "зникла з радарів" : "збито"; near.AltAt = now;
+            if (LoneKind(near) && near.Zone == "UA" && !Wave(now)) _fastGone.Add((near.DrawPos(now) ?? near.Pos!.Value, now));
             near.Orbit = false;
             near.Stage = TrackStage.Passed;
             near.LastUpdate = now; // ще 90 с видно, що збита, і знімаємо
@@ -912,6 +974,122 @@ public sealed class ThreatTracker
                         && rszv == (c.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase)
                         && now - c.LastUpdate <= TimeSpan.FromMinutes(4) && ThreatGeo.Km(c.Pos!.Value, pos) <= 12)
             .OrderBy(c => ThreatGeo.Km(c.Pos!.Value, pos)).FirstOrDefault();
+    }
+
+    // ── Одна швидкісна ціль ───────────────────────────────────────────────────
+    // 6.12 14:53: один «Циркон» з Курщини (Шалигине → Конотоп → Ічня, «курсом на Київ», зник біля Ічні) канали
+    // назвали «ракета», «КАБ», «швидкісна», «балістика», «Циркон», «крилата» — на карті стало ~8 міток чотирьох
+    // типів, «зникла» знімало лише одну, а «Ракета → Київ», «Циркон → Ніжин» і «КАБ → Ічня» летіли далі ще хвилини.
+    // Поки в небі немає групи крилатих, одиночна ракета / балістика / «КАБ» далеко від кордону за кількасот км —
+    // це та сама ціль: одна мітка, тип — найточніший названий («Циркон» перемагає «ракету»).
+    const double LoneFastKm = 250;
+    static readonly Regex AnotherRocket = new(@"пуск|(?<!\p{L})ще(?!\p{L})(?!\s+(?:летить|в\s+повітрі|триває|актуальн))|повторн|друг[аеуі]|нов[аеуіо]\p{L}*\s+(?:ракет|ціл|балісти|швидкісн)|\+\s*\d", RegexOptions.IgnoreCase);
+    static readonly Regex CruiseNamed = new(@"х-?101|х-?555|х-?55|х-?59|х-?69|калібр|калибр|бандерол", RegexOptions.IgnoreCase);
+    static readonly Regex FastWord = new(@"швидкісн|скоростн|ракет|балісти|баллист|циркон|кинджал|кинжал|іскандер|искандер", RegexOptions.IgnoreCase);
+
+    static bool LoneKind(Threat c) =>
+        c.Kind == ThreatKind.Ballistic && c.Count <= 1
+        || c.Kind == ThreatKind.Missile && c.Count <= 1 && !(c.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase) && !CruiseNamed.IsMatch(c.Ammo ?? "");
+
+    // Біля фронту й кордону (Харків, Суми, Запоріжжя, Чугуїв — до 60 км) одиночні ракети С-300 / Іскандер / РСЗВ летять
+    // одна за одною в різні села — там їх не зливаємо: «Циркон» через пів країни — це про глибину.
+    static double EdgeKm((double lat, double lon) p) => EnemyEdge(p) is { } e ? ThreatGeo.Km(e, p) - 15 : 999;
+    static bool Deep((double lat, double lon) p) => EdgeKm(p) >= 60;
+
+    /// Подія, що може бути тією самою одиночною швидкісною ціллю: одна ракета / балістика / «швидкісна ціль»,
+    /// або «КАБ» там, куди КАБ не долітають (≥ 90 км від ворожого боку) чи там, де щойно пролетіла ракета. Лише в глибині.
+    bool FastEvent(ThreatEvent ev, (double lat, double lon) pos, DateTime now)
+    {
+        if (ev.Count > 1 || Slang.NewTarget(ev.Raw) || AnotherRocket.IsMatch(ev.Raw) || !Deep(pos)) return false;
+        if ((ev.Extra ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase) || CruiseNamed.IsMatch((ev.Extra ?? "") + " " + ev.Raw)) return false;
+        return ev.Kind switch
+        {
+            ThreatKind.Ballistic or ThreatKind.Missile => true,
+            ThreatKind.Target => FastWord.IsMatch(ev.Raw),
+            ThreatKind.Kab when EdgeKm(pos) >= 90 => true,
+            // «КОНОТОП КАБ» — там, де щойно (≤3 хв, ≤12 км) пролетіла ракета.
+            ThreatKind.Kab => _active.Values.Any(c => c.Zone == "UA" && LoneKind(c) && !c.Launch && now - c.LastUpdate <= TimeSpan.FromMinutes(3)
+                                                         && (c.Track.Append(c.Pos ?? pos).Any(p => ThreatGeo.Km(p, pos) <= 12))),
+            _ => false,
+        };
+    }
+
+    /// Свіжа одиночна швидкісна ціль, якою може бути ця подія. Нема, якщо поруч летить група крилатих
+    /// (тоді «ракета на X» — одна з групи, і її веде MissileGroup).
+    Threat? LoneFast((double lat, double lon) pos, DateTime now, bool nearOk = false, bool anyDir = false, string? raw = null)
+    {
+        if (Wave(now)) return null;
+        static double Off(Threat c, (double lat, double lon) p, DateTime now) =>
+            Math.Min(ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, p), ThreatGeo.Km(c.Pos!.Value, p));
+        return _active.Values
+            .Where(c => c.Zone == "UA" && LoneKind(c) && !c.Launch && !c.Down && !c.Approx && c.Pos is not null
+                        && now - c.LastUpdate <= TimeSpan.FromMinutes(4) && now - c.FirstSeen <= TimeSpan.FromMinutes(15)
+                        // Перелік міст в одному пості («Підлітний час: Київ 7:10, Рівне 7:25, Львів 7:30») — не одна ракета.
+                        && (anyDir || c.LastUpdate != now || c.FirstSeen != now && (raw is null || _lastRaw.GetValueOrDefault(c.Id) != raw))
+                        && Off(c, pos, now) is var km && km <= LoneFastKm
+                        // Поруч (≤25 км) — це вирішують звичні правила (залп балістики по Києву: «Троєщина», «Дарниця» — окремі).
+                        && (anyDir || (km < 25 ? nearOk : Forward(c, pos, now))))
+            .OrderBy(c => Off(c, pos, now)).FirstOrDefault();
+    }
+
+    /// Нове місце — далі по курсу ракети, а не назад чи вбік: «Балістика на Київ», а за хвилину «на Чернігів» — дві ракети.
+    static bool Forward(Threat c, (double lat, double lon) pos, DateTime now)
+    {
+        var cur = c.DrawPos(now) ?? c.Pos!.Value;
+        var origin = c.Track.Count > 0 ? c.Track[0] : c.Approach ?? cur;
+        if (ThreatGeo.Km(origin, pos) < ThreatGeo.Km(origin, cur) - 30) return false;
+        double? course = c.HeadingKnown ? c.Heading : ThreatGeo.Km(origin, cur) >= 10 ? ThreatGeo.Bearing(origin, cur) : null;
+        if (course is not { } h) return true;
+        double turn = Math.Abs(((ThreatGeo.Bearing(cur, pos) - h) % 360 + 540) % 360 - 180);
+        return turn <= 75;
+    }
+
+    /// У небі група крилатих (×2+ чи названі Х-101 / Калібр): одиночних швидкісних не зливаємо й не глушимо.
+    bool Wave(DateTime now) =>
+        _active.Values.Any(o => o.Zone == "UA" && o.Kind == ThreatKind.Missile && !o.Launch && !o.Down
+                                && now - o.LastUpdate <= TimeSpan.FromMinutes(10) && !Rszv(o)
+                                && (o.Count >= 2 || CruiseNamed.IsMatch(o.Ammo ?? "")));
+
+    /// «КОНОТОП УВАГА» (КАБ із контексту каналу), «Над Конотопом» (ціль без типу) за хвилину до чи після того, як ракета
+    /// пролетіла Конотоп, — це вона, а не КАБ / дрон, що висять там окремо (6.12 14:53). Лише в глибині (≥ 60 км від фронту)
+    /// і коли поруч немає дронів: у залпі по Києву «Троєщина», «Дарниця» — це реактивні шахеди, а не балістика.
+    void AbsorbOnPath(Threat lone, (double lat, double lon) pos, DateTime now)
+    {
+        var path = lone.Track.Append(lone.Pos ?? pos).Append(pos).ToList();
+        foreach (var o in _active.Values.Where(o => o != lone && o.Zone == "UA" && o.Kind is ThreatKind.Kab or ThreatKind.Target && !o.Launch && !o.Down
+                                                    && o.Count <= 1 && now - o.FirstSeen <= TimeSpan.FromMinutes(4) && o.Pos is { } op && Deep(op)
+                                                    && path.Any(p => ThreatGeo.Km(p, op) <= 12)).ToList())
+        {
+            var op = o.Pos!.Value;
+            if (_active.Values.Any(d => d != o && d.Zone == "UA" && d.Kind is ThreatKind.Drone && !d.Down && !d.Launch && now - d.LastUpdate <= TimeSpan.FromMinutes(5)
+                                        && d.Pos is { } dp && ThreatGeo.Km(dp, op) <= 40)) continue;
+            _active.Remove(o.Id);
+            foreach (var k in _alias.Where(a => a.Value == o.Id).Select(a => a.Key).ToList()) _alias[k] = lone.Id;
+            _alias[o.Id] = lone.Id;
+        }
+    }
+
+    static bool Rszv(Threat o) => (o.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase);
+
+    /// Названо точніше, ніж було: «Циркон» / «Кинджал» замість «ракети» чи «балістики».
+    static void UpgradeFast(Threat t, ThreatEvent ev)
+    {
+        if (ev.Kind == ThreatKind.Missile && IsHyper(ev.Extra) && !IsHyper(t.Ammo))
+        { t.Kind = ThreatKind.Missile; t.Ammo = ev.Extra; }
+        if (t.Kind == ThreatKind.Missile && FastWord.IsMatch(ev.Raw) && Regex.IsMatch(ev.Raw, @"ракет|циркон|кинджал|кинжал", RegexOptions.IgnoreCase))
+            t.MissileNamed = true;
+    }
+
+    // Де одиночна швидкісна ціль зникла / збита: запізнілі перепости («Ракета повз Ічню», «Ціль на Прилуки, Ніжин»
+    // через хвилину після «зникла») не повертають її на карту й не ставлять нову (6.12 14:56–15:02).
+    // Текст поста, що востаннє оновив ціль: перелік міст в ОДНОМУ пості — не одна ракета (інші канали в ту ж секунду — так).
+    readonly Dictionary<string, string> _lastRaw = new();
+    readonly List<((double lat, double lon) at, DateTime when)> _fastGone = new();
+    static readonly TimeSpan FastQuiet = TimeSpan.FromMinutes(5);
+    bool FastJustGone((double lat, double lon) p, DateTime now)
+    {
+        _fastGone.RemoveAll(x => now - x.when > FastQuiet);
+        return !Wave(now) && _fastGone.Any(x => ThreatGeo.Km(x.at, p) <= LoneFastKm);
     }
 
     // Свіжа (≤10 хв) ціль у тій самій точці: того ж типу — до 0.6 км (дві назви одного місця), «ціль» і

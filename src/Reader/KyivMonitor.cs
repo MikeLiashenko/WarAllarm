@@ -73,6 +73,11 @@ public static class KyivMonitor
         ("ніжин", GeoRole.Far, "Ніжин"),   ("прилук", GeoRole.Far, "Прилуки"),
     };
 
+    static readonly Regex RocketGone = new(
+        @"(?:по\s+)?(?:ракетн|ракет|балісти|швидкісн)\p{L}*\s+(?:\p{L}+\s+){0,2}?відбій|відбій\s+(?:\p{L}+\s+){0,2}?(?:ракетн|ракет|балісти|швидкісн)"
+        + @"|(?:більше|вже)\s+не\s+летить|(?<!\p{L})(?:зникла|зник|пропала)(?!\p{L})|припинил\p{L}*\s+існуванн|ракет\p{L}*\s+(?:\p{L}+\s+)?не\s+фіксу",
+        RegexOptions.IgnoreCase);
+
     // Пригород далі ~35 км: ракета/балістика туди — це не «весь Київ» (5.12 08:28 «Циркон на Переяслав/Канів»).
     static readonly HashSet<string> FarSuburb = new() { "Фастів", "Обухів", "Переяслав", "Узин", "Біла Церква", "Яготин", "Васильків" };
 
@@ -116,6 +121,10 @@ public static class KyivMonitor
             @"відбій|чисто|чиста|чисте|не фіксу|без фіксац|немає загроз|неактивн|нічого не лет|повертаємось до");
         if (strongClear && !ballistic)
             return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
+        // Відбій саме по ракетах / балістиці, ракета зникла: «По ракетній загрозі відбій», «Більше не летить»,
+        // «Ракета зникла», «припинила існування» (6.12 14:56–15:07 — ставили нову ракету над Києвом).
+        if (RocketGone.IsMatch(low) && !hide && !Regex.IsMatch(low, @"але|проте|однак|ще\s+(?:одн|\d)|нов\p{L}*\s+(?:ракет|пуск)"))
+            return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
         // «Залишилося 5 ракет з 25», «Курськ.» (район пуску) — підрахунок / звідки, а не ціль на місто.
         if (Regex.IsMatch(low, @"залишил\p{L}*\s+\d+\s+(?:ракет|ціл)|^\W*(?:курськ|брянськ|бєлгород|орел|таганрог)\W*$"))
             return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
@@ -134,6 +143,10 @@ public static class KyivMonitor
         // «Крилаті і Циркони атакують» (5.12 08:30 @chyste_neboo — дзеркало «…атакують Канів» від @kyiv_nebo, місце
         // загубилось): «атакують» без «на Київ / над містом» — це розповідь, куди б'ють, а не загроза місту.
         if (!hide && Regex.IsMatch(low, @"(?<!\p{L})(?:про)?атаку(?:ють|є|вали|вала|вав)(?!\p{L})") && !Regex.IsMatch(low, @"києв|київ|столиц|місто|нас(?!\p{L})"))
+            return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
+
+        // «Пару хвилин будьте уважні до тривоги!», «Не покидайте укриття до відбою» — порада, не нова ціль.
+        if (kind == ThreatKind.Unknown && Regex.IsMatch(low, @"уважн\p{L}*\s+до\s+(?:тривог|відбо)|укритт\p{L}*\s+до\s+відбо|до\s+відбою\s+тривоги"))
             return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
 
         bool activeThreat = hide || ballistic || Regex.IsMatch(low,
