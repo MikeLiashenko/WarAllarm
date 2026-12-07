@@ -44,13 +44,22 @@ class _BotNightMapState extends State<BotNightMap> {
   String? _loadedId;
   DateTime? _askedAt;
 
-  // Кінець періоду «зараз» (Доба, Ніч до 8:00) округлюємо до 10 хв — інакше id мінявся б щохвилини.
-  int get _f => widget.from.millisecondsSinceEpoch ~/ 60000;
-  int get _t {
+  // Період «до зараз» (Доба, 3 дні, Тиждень, Ніч до 8:00) зсуваємо до кратного 10 хв — і кінець, і початок.
+  // Раніше округлявся лише кінець, а початок («зараз − 24 год») мінявся щохвилини: щохвилини новий id,
+  // сервер збирав карту, а застосунок уже чекав наступну — і карти не було видно (7.12).
+  int get _shift {
     final t = widget.to.millisecondsSinceEpoch ~/ 60000;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 60000;
-    return (now - t).abs() < 2 ? t - t % 10 : t;
+    return (now - t).abs() < 2 ? t % 10 : 0;
   }
+
+  int get _f {
+    final f = widget.from.millisecondsSinceEpoch ~/ 60000;
+    // Початок, прив'язаний до години (ніч з 18:00), не чіпаємо.
+    return f % 60 == 0 ? f : f - _shift;
+  }
+
+  int get _t => widget.to.millisecondsSinceEpoch ~/ 60000 - _shift;
 
   String get _id => '${_f}_$_t';
   bool get _tooLong => widget.to.difference(widget.from) > BotNightMap.maxSpan;
@@ -67,13 +76,22 @@ class _BotNightMapState extends State<BotNightMap> {
   @override
   void didUpdateWidget(BotNightMap old) {
     super.didUpdateWidget(old);
-    if (_id != _loadedId) {
-      _poll?.cancel();
-      _waiting = false;
-      _msg = null;
-      _img = null;
-      _check();
+    if (_id == _loadedId) return;
+    // Той самий період «до зараз» лише посунувся на 10 хв — лишаємо готову карту (оновити — кнопкою),
+    // а не стираємо її й не замовляємо нову кожні 10 хв.
+    final rolled = _img != null &&
+        old.to.difference(old.from) == widget.to.difference(widget.from) &&
+        widget.to.difference(old.to).inMinutes.abs() <= 30;
+    if (rolled && !_waiting) {
+      _loadedId = _id;
+      if (_cache[_id] case final c?) setState(() => _img = c);
+      return;
     }
+    _poll?.cancel();
+    _waiting = false;
+    _msg = null;
+    _img = null;
+    _check();
   }
 
   @override

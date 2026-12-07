@@ -160,9 +160,10 @@ class _SummaryScreenState extends State<SummaryScreen> {
               if (_preset == 'night' && data.hasNight) ...[_botNight(data), const SizedBox(height: 16)],
               _kpis(s, c.maxWidth),
               const SizedBox(height: 16),
-              _row(wide, [(3, PeriodMap(s: s)), (2, _oblastsCard(s))]),
-              const SizedBox(height: 16),
+              // Карта як у бота — одразу під цифрами, як ранкова карта ночі в боті.
               BotNightMap(from: from, to: to, label: label),
+              const SizedBox(height: 16),
+              _row(wide, [(3, PeriodMap(s: s)), (2, _oblastsCard(s))]),
               const SizedBox(height: 16),
               _timeline(s),
               const SizedBox(height: 16),
