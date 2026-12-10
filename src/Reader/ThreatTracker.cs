@@ -295,7 +295,7 @@ public sealed class ThreatTracker
                 && _active.Values.Any(b => b.Kind == ThreatKind.Ballistic && b.Zone == "UA" && !b.Launch && !b.Down && !b.Approx
                                            && !b.LastPlace.EndsWith("(обл.)", StringComparison.Ordinal)
                                            && now - b.LastUpdate <= TimeSpan.FromMinutes(3)
-                                           && b.Pos is { } bp && ThreatGeo.Km(bp, pos) <= 5))
+                                           && (b.Pos is { } bp && ThreatGeo.Km(bp, pos) <= 5 || b.Hits.Contains(gp.name))))
                 ev = ev with { Kind = ThreatKind.Ballistic, Extra = null };
             // «Шахед на Київщину», «з Чернігівщини в бік Київщини» — це область, КУДИ летить, а не де він:
             // та сама ціль із сусідньої області перелітає межу (нова мітка в центрі Київщини — ні).
@@ -969,7 +969,10 @@ public sealed class ThreatTracker
             // Коли канал пише «балістика на Київ», ракета вже на спуску: моніторів чути за
             // ~1 хв до удару. Тож політ «стартував» раніше — на ~80 % шляху (КАБ — ~50 %).
             // Інакше мітка вилітала з Брянська в момент поста й «летіла» ще після вибухів.
-            if (isNew)
+            // Нові пости про ту саму балістику («Ще балістика на Київ», «×6 на Київ») — вона ще на спуску: мітка
+            // знову за ~1 хв до цілі, а не «долетіла» й зникла посеред залпу (10.12 20:04: зникла за 75 с, а пости
+            // йшли ще 3 хв — на карті застосунку балістики «не було»). Мітка, що стала балістикою з «ракети», — так само.
+            if (isNew || t.LaunchAt == default || t.FlightMin is { } fl && now - t.LaunchAt > TimeSpan.FromMinutes(fl))
                 t.LaunchAt = t.FlightMin is { } fm0
                     ? now - TimeSpan.FromMinutes(fm0 * (t.Kind == ThreatKind.Ballistic ? 0.8 : 0.5))
                     : now;
@@ -1462,8 +1465,9 @@ public sealed class ThreatTracker
             // Балістика / КАБ: політ триває лічені хвилини — знімаємо через ~3 хв після
             // розрахункового прильоту; «лише пуск» без цілі — через 8 хв.
             var flown = now - t.LaunchAt;
-            bool landed = t.Kind is ThreatKind.Ballistic or ThreatKind.Kab && !t.Launch
-                          && t.FlightMin is { } fm && flown > TimeSpan.FromMinutes(fm + 1); // долетіла — за хвилину знімаємо
+            bool landed = t.Kind is ThreatKind.Ballistic or ThreatKind.Kab && !t.Launch && t.LaunchAt != default
+                          && t.FlightMin is { } fm && flown > TimeSpan.FromMinutes(fm + 1) // долетіла — за хвилину знімаємо
+                          && age > TimeSpan.FromSeconds(60);                                // але не поки про неї ще пишуть
             bool launchOver = t.Launch && flown > TimeSpan.FromMinutes(t.Kind == ThreatKind.Ballistic ? 4 : 8); // балістика — лічені хвилини
             if ((t.Stage is TrackStage.Impact or TrackStage.Passed && age > TimeSpan.FromSeconds(90))
                 || age > goneAfter || landed || launchOver || t.Covered || Superseded(t, now))
