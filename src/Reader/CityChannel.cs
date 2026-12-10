@@ -134,7 +134,10 @@ public sealed class CityChannel
         }
         else if (e.Signal == KhSignal.Threat && u is { Threat: { Recon: false, Pos: { } p } t } && ThreatGeo.Km(p, Center) <= 40
                  // без власного місця («Над вами!», «ховайтеся») — лише щойно вибух / над районом, інакше це шум
-                 && (e.Places.Count > 0 || (u.Value.StageChanged && t.Stage is TrackStage.Impact or TrackStage.Overhead)))
+                 && (e.Places.Count > 0 || (u.Value.StageChanged && t.Stage is TrackStage.Impact or TrackStage.Overhead)
+                     // «Ціль 🚀» на київському каналі під час загрози балістики — вона вже над містом (10.12 20:47:
+                     // ракети з'являлись одразу над Києвом, а пост пішов лише за 19 с, з першим названим районом).
+                     || e.Kind == ThreatKind.Ballistic && e.Tier == KhTier.CityWide))
         {
             line = ThreatLine(e, t, u.Value.StageChanged, Ru);
             // «РСЗО на Золочев» і за 9 с «Далее Золочев» — дві різні підписи тієї ж цілі (28.11 06:39: два пости).

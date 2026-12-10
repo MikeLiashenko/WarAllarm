@@ -76,6 +76,9 @@ public sealed class Threat
     /// У тексті прямо сказано, що це ракета («ракета», «КР», «бандероль», «Калібр»…), а не «ціль», що
     /// успадкувала тип із попереднього поста каналу. Лише про такі канали пишуть окремим гучним постом.
     public bool MissileNamed;
+    /// Скільки постів назвали цю «ракету» балістикою і скільки — прямо крилатою (10.12 20:25: «Ціль на Запоріжжя»
+    /// з контексту каналу стала «Ракета (крилата)», а за нею два десятки «Балістика на Запоріжжя / Дніпро»).
+    public int BallVotes, CruiseVotes;
     // Approach — не «летить до міста», а плавний переліт мітки з того місця, де її видно, до
     // щойно названого: без телепортів між районами, далі — потоком.
     public bool Glide;
@@ -284,6 +287,16 @@ public sealed class ThreatTracker
         var place = approx ? gp.name + " (обл.)" : gp.name;
         lock (_gate)
         {
+            // «Ще 2х🚀→Дніпро», «2 ракети на Дніпро» за хвилини після «Балістика на Дніпро» — це наступні балістичні,
+            // а не крилаті з контексту каналу (10.12 20:28: «Ракета (крилата) ×2 на Дніпро» поруч із балістикою).
+            // Прямо названа крилата / Х-101 / Калібр — лишається ракетою.
+            // Лише точне місце: «×5 на Черкащину» (центр області) — не та сама точка, що й балістика «по області» (5.12 08:30).
+            if (ev.Kind == ThreatKind.Missile && GuessedAmmo(ev.Extra) && !CruiseWord.IsMatch(ev.Raw) && !approx && !gp.name.EndsWith("(обл.)", StringComparison.Ordinal)
+                && _active.Values.Any(b => b.Kind == ThreatKind.Ballistic && b.Zone == "UA" && !b.Launch && !b.Down && !b.Approx
+                                           && !b.LastPlace.EndsWith("(обл.)", StringComparison.Ordinal)
+                                           && now - b.LastUpdate <= TimeSpan.FromMinutes(3)
+                                           && b.Pos is { } bp && ThreatGeo.Km(bp, pos) <= 5))
+                ev = ev with { Kind = ThreatKind.Ballistic, Extra = null };
             // «Шахед на Київщину», «з Чернігівщини в бік Київщини» — це область, КУДИ летить, а не де він:
             // та сама ціль із сусідньої області перелітає межу (нова мітка в центрі Київщини — ні).
             if ((approx || gp.name.EndsWith("(обл.)")) && ev.Kind is ThreatKind.Drone or ThreatKind.Target or ThreatKind.Missile
@@ -493,6 +506,15 @@ public sealed class ThreatTracker
             // Прямо сказано «реактивний» — швидкість уточнюємо навіть для вже відомої цілі.
             // Тип засобу — лише з посту про той самий вид: «Вишгород» від каналу, що пише про ракети,
             // злився з балістикою й дописав їй «крилата» (17.11 05:38 — «Балістика (крилата)»).
+            // Балістика, що злилася з «ракетою»: перша «ціль» узяла тип із контексту каналу («крилата»), а всі далі
+            // пишуть «балістика» (10.12 20:25–20:30, Запоріжжя → Дніпро: «Ракета (крилата) ×5» замість балістики).
+            if (!isNew && t!.Kind == ThreatKind.Missile && GuessedAmmo(t.Ammo))
+            {
+                if (ev.Kind == ThreatKind.Ballistic) t.BallVotes++;
+                else if (ev.Kind == ThreatKind.Missile && CruiseWord.IsMatch(ev.Raw)) t.CruiseVotes++;
+                if (t.BallVotes >= 2 && t.BallVotes > t.CruiseVotes * 2 && (t.Count <= 2 || t.BallVotes >= 6))
+                { t.Kind = ThreatKind.Ballistic; t.Ammo = null; }
+            }
             t!.Ammo = IsJet(ev.Extra) ? ev.Extra : t.Ammo ?? (ev.Kind == t.Kind ? FitAmmo(t.Kind, ev.Extra) : null);
             if (t.Kind == ThreatKind.Missile && MissileWord.IsMatch(ev.Raw)) t.MissileNamed = true;
             t.Oblast = ev.Oblast ?? t.Oblast;
@@ -1069,6 +1091,11 @@ public sealed class ThreatTracker
         }
     }
 
+    static readonly Regex CruiseWord = new(@"крилат|крылат|(?<!\p{L})кр(?!\p{L})|х-?\s?\d{2,3}|калібр|калибр|бандерол|(?<!\p{L})x-?\d{2,3}", RegexOptions.IgnoreCase);
+
+    /// Тип ракети не названо — лише «ракета» чи «крилата» з контексту каналу (не Циркон / Бандероль / Х-101).
+    static bool GuessedAmmo(string? a) => a is null || a.Length == 0 || Regex.IsMatch(a, @"^(?:крилат\p{L}*|ракет\p{L}*|ціль)$", RegexOptions.IgnoreCase);
+
     static bool Rszv(Threat o) => (o.Ammo ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase);
 
     /// Названо точніше, ніж було: «Циркон» / «Кинджал» замість «ракети» чи «балістики».
@@ -1636,7 +1663,8 @@ public sealed class ThreatTracker
         if (t.Kind == ThreatKind.Drone && (t.Ammo ?? "").Contains("реакт", StringComparison.OrdinalIgnoreCase)) return "Реактивний шахед";
         // «Балістика (крилата)», «Балістика (Швидкісна ціль)» — не тип балістики, а шум у підписі.
         if (t.Kind == ThreatKind.Ballistic && t.Ammo is { } b1 && (b1.Contains("крилат", StringComparison.OrdinalIgnoreCase)
-            || b1.Contains("швидкісн", StringComparison.OrdinalIgnoreCase) || b1.Contains("ціль", StringComparison.OrdinalIgnoreCase)))
+            || b1.Contains("швидкісн", StringComparison.OrdinalIgnoreCase) || b1.Contains("ціль", StringComparison.OrdinalIgnoreCase)
+            || b1.Contains("балісти", StringComparison.OrdinalIgnoreCase)))  // «Балістика (балістика)» — київський монітор (10.12 20:50)
             return name;
         if (FitAmmo(t.Kind, t.Ammo) is null) return name; // «Ракета (Іскандер-М)» — засіб іншого виду
         return t.Ammo is { Length: > 0 } a ? $"{name} ({a})" : name;

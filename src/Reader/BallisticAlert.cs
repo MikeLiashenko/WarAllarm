@@ -22,13 +22,22 @@ public static class BallisticAlert
     /// Місцевий канал пише про загрозу «з X»: його область — лише якщо X не надто далеко.
     const double LocalReachKm = 560;
 
-    sealed record Entry(DateTime Since, DateTime Last, string? From, string Source, bool Low = false);
+    // Flown — у цю загрозу по області вже летіла балістика («Балістика на Київ»): «працює вороже ППО» після неї —
+    // це не «схоже, не пуски по нас» (10.12 20:19: так написали в Київ після 8 балістичних по столиці).
+    sealed record Entry(DateTime Since, DateTime Last, string? From, string Source, bool Low = false, bool Flown = false, DateTime FromAt = default)
+    {
+        /// Коли загроза стала саме з цього району пуску (нова «з Таганрогу» поверх брянської).
+        public DateTime FromSince => FromAt == default ? Since : FromAt;
+    }
     static readonly object Gate = new();
     static readonly Dictionary<string, Entry> Active = new();
-    static readonly Dictionary<string, (DateTime at, bool ppo)> CancelledAt = new();
+    static readonly Dictionary<string, (DateTime at, bool ppo, string? from)> CancelledAt = new();
     // Відбій, коли в області загроза вже не діяла: області → коли; «по всіх» (без областей) — окремо.
     static readonly Dictionary<string, DateTime> LateClear = new();
     static DateTime _allClear = DateTime.MinValue;
+    // Райони пуску загроз, знятих останньою відміною: «Загроза з Таганрогу» після зняття брянської — не перепост.
+    static string[] _clearedFrom = Array.Empty<string>();
+    static bool OtherSite(string? from) => from is not null && _clearedFrom.Length > 0 && !_clearedFrom.Contains(from);
     // Після «працює вороже ППО» ті самі «Загроза балістики з Брянська» ще кілька хвилин доходять від повільніших
     // каналів (30.11 22:11: @nashe_ppo_monitoring повторив свій пост 22:07 рівно через 3 хв після ППО — друга
     // тривога в Київ). Нова тривога в цей час — лише коли прямо сказано, що знову/новий пуск.
@@ -271,9 +280,11 @@ public static class BallisticAlert
             Expire(now);
             foreach (var o in oblasts)
             {
-                if (Active.TryGetValue(o, out var e)) Active[o] = e with { Last = now, From = from ?? e.From, Low = false }; // знову повна
-                else if (!flying && !renewed && now - LateClearAt(o) < Quiet) continue; // перепост загрози, що вже згасла
-                else if (!flying && CancelledAt.TryGetValue(o, out var c) && (now - c.at < Quiet || !renewed && (c.ppo && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
+                if (Active.TryGetValue(o, out var e)) Active[o] = e with { Last = now, From = from ?? e.From, Low = false, FromAt = from is not null && from != e.From ? now : e.FromSince }; // знову повна
+                else if (!flying && !renewed && now - LateClearAt(o) < Quiet && !OtherSite(from)) continue; // перепост загрози, що вже згасла
+                // Інший район пуску — нова загроза, а не перепост знятої (10.12 20:23: «вороже ППО» зняло брянську, і
+                // «Загроза балістики з Таганрогу» 15 хв глушилась для Дніпропетровщини — тривога піднялась уже під вибухи).
+                else if (!flying && CancelledAt.TryGetValue(o, out var c) && !(from is not null && c.from is not null && from != c.from) && (now - c.at < Quiet || !renewed && (c.ppo && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
                 else { Active[o] = new Entry(now, now, from, source); fresh.Add(o); }
             }
             if (fresh.Count > 0) _ppoOblasts = _ppoOblasts.Except(fresh).ToArray();
@@ -312,13 +323,27 @@ public static class BallisticAlert
             if (p is { } q && OblastGeo.PolyName(q.lat, q.lon) is { } en) hit.Add(en);
         }
         if (hit.Count == 0) return Array.Empty<string>();
+        // Летіла на Київ — по Київщині теж «летіла» (для «вороже ППО» після неї), але повну загрозу вертаємо лише названим.
+        var flown = new HashSet<string>(hit);
+        if (hit.Contains("Kiev") || hit.Contains("Kiev City")) { flown.Add("Kiev"); flown.Add("Kiev City"); }
         lock (Gate)
         {
             Expire(now);
+            foreach (var o in flown) if (Active.TryGetValue(o, out var f) && !f.Flown) Active[o] = f with { Flown = true };
             var up = hit.Where(o => Active.TryGetValue(o, out var a) && a.Low).ToArray();
             foreach (var o in up) Active[o] = Active[o] with { Low = false, Last = now };
             if (up.Contains("Kiev") && Active.TryGetValue("Kiev City", out var kc) && kc.Low) Active["Kiev City"] = kc with { Low = false, Last = now };
             return up;
+        }
+    }
+
+    /// Де в цю загрозу балістика вже летіла (з тих, що зняла б відміна з [oblasts]; порожній — усі).
+    public static string[] FlownIn(IReadOnlyCollection<string> oblasts, DateTime now)
+    {
+        lock (Gate)
+        {
+            Expire(now);
+            return Active.Where(kv => kv.Value.Flown && (oblasts.Count == 0 || oblasts.Contains(kv.Key))).Select(kv => kv.Key).ToArray();
         }
     }
 
@@ -328,8 +353,14 @@ public static class BallisticAlert
         lock (Gate)
         {
             Expire(now);
-            var gone = Active.Where(kv => oblasts.Count == 0 || oblasts.Contains(kv.Key)).Select(kv => kv.Key).ToArray();
-            foreach (var k in gone) { Active.Remove(k); CancelledAt[k] = (now, enemyPpo); }
+            // «Поки ракет немає, можливо працює вороже ППО» (10.12 20:23:11, @ukraine_pyxx — про брянську) за 10 с після
+            // «Загроза балістики з Таганрогу»: про загрозу, якій менше 2 хв, «вороже ППО» не каже — її не знімаємо.
+            var gone = Active.Where(kv => (oblasts.Count == 0 || oblasts.Contains(kv.Key))
+                                          && !(enemyPpo && now - kv.Value.FromSince < TimeSpan.FromMinutes(2) && (text is null || SiteOf(text) is null)))
+                             .Select(kv => kv.Key).ToArray();
+            var flown = gone.Where(k => Active[k].Flown).ToHashSet();
+            if (gone.Length > 0) _clearedFrom = gone.Select(k => Active[k].From).OfType<string>().Distinct().ToArray();
+            foreach (var k in gone) { CancelledAt[k] = (now, enemyPpo && !flown.Contains(k), Active[k].From); Active.Remove(k); }
             // Відбій, коли загроза вже згасла за тайм-аутом (5.12 04:40 — офіційний відбій, а о 04:41 @monitor_ukr
             // перепостив «Загрозу балістики з Брянська» → нова ☄ тривога): тиша після відбою — і для неактивних.
             // Лише проти перепостів старої загрози: «Знову/Повторно загроза» одразу після відбою — справжня (4.12 21:54).
@@ -337,7 +368,7 @@ public static class BallisticAlert
                 if (oblasts.Count == 0) _allClear = now;
                 else foreach (var o in oblasts) if (!gone.Contains(o)) LateClear[o] = now;
             }
-            if (enemyPpo && gone.Length > 0) { _ppoAt = now; _ppoOblasts = _ppoOblasts.Union(gone).ToArray(); }
+            if (enemyPpo && gone.Except(flown).ToArray() is { Length: > 0 } ppoGone) { _ppoAt = now; _ppoOblasts = _ppoOblasts.Union(ppoGone).ToArray(); }
             return gone;
         }
     }

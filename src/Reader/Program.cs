@@ -696,15 +696,12 @@ if (args.Length >= 2 && args[0].Equals("ballreplay", StringComparison.OrdinalIgn
             }
             else
             {
+                var flown = ppo ? BallisticAlert.FlownIn(scope, at) : Array.Empty<string>();
                 var gone = BallisticAlert.Cancel(scope, ppo, at, text);
                 if (showPosts)
-                    foreach (var cc in sims)
-                    {
-                        var mine = gone.Intersect(cc.Info.Oblasts).ToArray();
-                        await SimPost(cc, ppo ? (mine.Length > 0 || scope.Intersect(cc.Info.Oblasts).Any() ? cc.EnemyPpoPost(mine.Length > 0, at) : null)
-                                              : mine.Length > 0 && !BallisticAlert.AnyIn(cc.Info.Oblasts, at) ? cc.BallisticClearPost() : null);
-                    }
-                Console.WriteLine($"{at:HH:mm:ss} {(ppo ? "🛡" : "🟢")} {(gone.Length > 0 ? "ЗНЯТО " + BallisticAlert.Names(gone) : "(нічого не діяло)"),-48} @{ch}: {one}  [межі: {(scope.Length == 0 ? "усі" : string.Join(",", scope))}]");
+                    foreach (var cc in sims) await SimPost(cc, BallEndCityPost(cc, ppo, gone, flown, scope, at));
+                var gp = gone.Except(flown).ToArray(); var gf = gone.Intersect(flown).ToArray();
+                Console.WriteLine($"{at:HH:mm:ss} {(ppo && (gp.Length > 0 || gone.Length == 0) ? "🛡" : "🟢")} {(gone.Length > 0 ? "ЗНЯТО " + BallisticAlert.Names(gone) + (ppo && gf.Length > 0 ? $" (летіла — відбій: {BallisticAlert.Names(gf)})" : "") : "(нічого не діяло)"),-48} @{ch}: {one}  [межі: {(scope.Length == 0 ? "усі" : string.Join(",", scope))}]");
             }
         }
     }
@@ -3539,19 +3536,22 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
         }
         return;
     }
+    // Де балістика вже летіла — «вороже ППО» знімає як звичайний відбій, без «схоже, це не пуски по нас».
+    var flown = ppo ? BallisticAlert.FlownIn(cscope, now) : Array.Empty<string>();
     var gone = BallisticAlert.Cancel(cscope, ppo, now, text);
     if (gone.Length > 0)
     {
-        Ui.Line(ConsoleColor.Green, $"{(ppo ? "🛡" : "🟢")} [{time}] {src} · {(ppo ? "працює вороже ППО" : "відбій")} — загрозу балістики знято: {BallisticAlert.Names(gone)}");
+        Ui.Line(ConsoleColor.Green, $"{(ppo ? "🛡" : "🟢")} [{time}] {src} · {(ppo ? "працює вороже ППО" : "відбій")} — загрозу балістики знято: {BallisticAlert.Names(gone)}{(flown.Length > 0 ? $" (там летіла: {BallisticAlert.Names(flown)})" : "")}");
         MapWriter.Write(MapPath, tracker, MyDistrict, now);
         if (channelPoster is not null)
         {
             // Усе, що знімає загрозу за ці хвилини, — в одному пості (правкою).
-            var names = BallisticAlert.Names(gone).Split(", ");
             bool newEnd = ballEndId is null || now - ballEndAt >= TimeSpan.FromMinutes(20);
             if (newEnd) { ballEndPpo.Clear(); ballEndClear.Clear(); }
-            var list = ppo ? ballEndPpo : ballEndClear;
-            foreach (var n in names) if (!ballEndPpo.Contains(n) && !ballEndClear.Contains(n)) list.Add(n);
+            var gp = gone.Except(flown).ToArray();
+            foreach (var (part, list) in new[] { (ppo ? gp : gone, ppo ? ballEndPpo : ballEndClear), (ppo ? gone.Intersect(flown).ToArray() : Array.Empty<string>(), ballEndClear) })
+                if (part.Length > 0)
+                    foreach (var n in BallisticAlert.Names(part).Split(", ")) if (!ballEndPpo.Contains(n) && !ballEndClear.Contains(n)) list.Add(n);
             var sb = new StringBuilder();
             if (ballEndPpo.Count > 0)
                 sb.Append($"🛡 <b>Працює вороже ППО</b>\nЗагрозу балістики знято — схоже, це не пуски по нас ({H(string.Join(", ", ballEndPpo))}).\n");
@@ -3566,16 +3566,22 @@ async Task BallisticWatch(string text, string[] localCanon, string src, string t
     }
     else if (ppo) Ui.Line(ConsoleColor.DarkGray, $"🛡 [{time}] {src} · працює вороже ППО (загрози балістики не було)");
     foreach (var cc in cityChannels)
-    {
-        // Вороже ППО з місцевого каналу зони — кажемо й без загрози (чути/видно пуски з Бєлгорода).
-        bool local = cscope.Intersect(cc.Info.Oblasts).Any();
-        var mine = gone.Intersect(cc.Info.Oblasts).ToArray();
-        var post = ppo ? (mine.Length > 0 || local ? cc.EnemyPpoPost(mine.Length > 0, now) : null)
-                       // Відбій — лише коли в зоні каналу загрози вже ніде немає (5.12 03:47: зняли Черкащину, а
-                       // по Києву ще летіло — у канал Києва пішов «🟢 Відбій»).
-                       : mine.Length > 0 && !BallisticAlert.AnyIn(cc.Info.Oblasts, now) ? cc.BallisticClearPost() : null;
-        if (post is not null) await cc.Post(post, null, silent: true);
-    }
+        if (BallEndCityPost(cc, ppo, gone, flown, cscope, now) is { } post) await cc.Post(post, null, silent: true);
+}
+
+// Пост у міський канал, коли загрозу балістики зняли (відбій / вороже ППО).
+static string? BallEndCityPost(CityChannel cc, bool ppo, string[] gone, string[] flown, string[] scope, DateTime now)
+{
+    var mine = gone.Intersect(cc.Info.Oblasts).ToArray();
+    // Відбій — лише коли в зоні каналу загрози вже ніде немає (5.12 03:47: зняли Черкащину, а
+    // по Києву ще летіло — у канал Києва пішов «🟢 Відбій»).
+    string? Clear() => mine.Length > 0 && !BallisticAlert.AnyIn(cc.Info.Oblasts, now) ? cc.BallisticClearPost() : null;
+    if (!ppo) return Clear();
+    // По зоні вже летіла балістика (10.12 20:19 — 8 ракет по Києву) — «схоже, це не пуски по нас» неправда: просто відбій.
+    if (mine.Any(flown.Contains)) return Clear();
+    // Вороже ППО з місцевого каналу зони — кажемо й без загрози (чути/видно пуски з Бєлгорода).
+    bool local = scope.Intersect(cc.Info.Oblasts).Any();
+    return mine.Length > 0 || local ? cc.EnemyPpoPost(mine.Length > 0, now) : null;
 }
 
 // ── 📡 Хаб джерел: розбір повідомлення каталогу → звірка → карта/сповіщення ─────
