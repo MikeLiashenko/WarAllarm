@@ -312,14 +312,19 @@ public static class Slang
     public static int? MissileWave(string text)
     {
         var low = text.ToLowerInvariant();
-        if (!Regex.IsMatch(low, @"пуск|запуск|очіку|ожида") || DroneLaunch.IsMatch(low) || KabWord.IsMatch(low)
-            || Regex.IsMatch(low, @"балістичн|баллистич|іскандер|искандер|кинджал|кинжал|циркон")) return null;
-        low = Regex.Replace(low, @"(?<![\p{L}\d])(?:ту|tu|су|su|м[іи]г|mig|х|x|kh|кх|с|s)[-\s]?\d{1,3}\w*", " ");
+        // «До 20 крилатих ракет залишаються в повітряному просторі», «Загалом у повітрі вже близько 30 ракет» — теж розмір хвилі.
+        if (!Regex.IsMatch(low, @"пуск|запуск|очіку|ожида|(?:у|в)\s+повітр|загалом|всього|в\s+воздух") || DroneLaunch.IsMatch(low) || KabWord.IsMatch(low)
+            || Regex.IsMatch(low, @"баліст|баллист|іскандер|искандер|кинджал|кинжал|циркон")) return null;
+        low = StripCraft(low);
         int best = 0;
-        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:[\p{L}'ʼ\-]+\s+){0,1}(?:ракет|кр(?!\p{L}))"))
+        // «вже близько 10 ранку ракети можуть зайти» (1.12 06:31) — година, а не кількість.
+        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:(?!ранку|вечора|ночі|хвилин|годин|км)[\p{L}'ʼ\-]+\s+){0,1}(?:ракет|кр(?!\p{L}))"))
             if (int.TryParse(m.Groups[1].Value, out var n) && n is > 1 and <= 200 && n > best) best = n;
         return best > 0 ? best : null;
     }
+    /// Прибрати назви техніки: «Ту-160», «зТу-160» (1.12 08:54 — без пробілу стало «хвиля 160»), «Х-101», «Су-34», «МіГ-31К».
+    public static string StripCraft(string low) =>
+        Regex.Replace(low, @"(?:ту|tu)[-\s]?(?:95|160|22|142)\p{L}*|(?<![\p{L}\d])(?:су|su|м[іи]г|mig|х|x|kh|кх|с|s|ан|іл|ил|іскандер|искандер)[-\s]?\d{1,3}\p{L}*", " ");
     static readonly Regex Expect = new(@"(?:у\s+разі|в\s+случае|на\s+випадок)\s+(?:\p{L}+\s+)?пуск\w*|очіку\w*\s+(?:на\s+)?(?:\p{L}+\s+)?пуск\w*|ожида\w*\s+(?:\p{L}+\s+)?пуск\w*|до\s+пуску|можлив\w*\s+пуск\w*", O);
     static readonly Regex DroneLaunch = new(@"шахед|шахід|бпла|дрон|геран|мопед|балалайк", O);
 

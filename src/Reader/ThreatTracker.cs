@@ -297,6 +297,14 @@ public sealed class ThreatTracker
                                            && now - b.LastUpdate <= TimeSpan.FromMinutes(3)
                                            && (b.Pos is { } bp && ThreatGeo.Km(bp, pos) <= 5 || b.Hits.Contains(gp.name))))
                 ev = ev with { Kind = ThreatKind.Ballistic, Extra = null };
+            // «18 груп повертають на Черкащину», «Всі групи тримають курс на Черкащину», «Йдуть транзитом повз Черкащину»
+            // посеред хвилі крилатих (11.12 10:49–10:54) — це ракети, а не «Шахед ×18» / «Ціль ×18» з контексту каналу.
+            // Лише без слова про дрон і коли поруч (≤200 км, ≤5 хв) уже летить крилата.
+            if (ev.Kind is ThreatKind.Target or ThreatKind.Drone && !Regex.IsMatch(ev.Raw, ThreatParser.DroneRe + @"|реактив|ударн|розвід|fpv|фпв|каб|авіабомб", RegexOptions.IgnoreCase)
+                && Regex.IsMatch(ev.Raw, @"груп|транзит", RegexOptions.IgnoreCase)
+                && _active.Values.Any(c => CruiseTrack(c) && c.Zone == "UA"
+                                           && now - c.LastUpdate <= TimeSpan.FromMinutes(5) && (c.DrawPos(now) ?? c.Pos) is { } cp && ThreatGeo.Km(cp, pos) <= 200))
+                ev = ev with { Kind = ThreatKind.Missile, Extra = null };
             // «Шахед на Київщину», «з Чернігівщини в бік Київщини» — це область, КУДИ летить, а не де він:
             // та сама ціль із сусідньої області перелітає межу (нова мітка в центрі Київщини — ні).
             if ((approx || gp.name.EndsWith("(обл.)")) && ev.Kind is ThreatKind.Drone or ThreatKind.Target or ThreatKind.Missile
@@ -402,7 +410,11 @@ public sealed class ThreatTracker
                 // «12 ракет на Кіровоградщину», «25 КР перелітають на Черкащину» — це ВСЯ хвиля над областю, а не
                 // ще 12 біля найближчої мітки. 11.12 10:50 кожен такий пост ставив ×12/×18/×25 іншій мітці ×1 —
                 // на карті разом ~160 ракет при 36 запущених. Додаємо лише те, чого бракує всім міткам поруч.
-                int have = oblGroups.Sum(c => Math.Max(1, c.Count));
+                // Уся хвиля поруч — і точні мітки, і обласні («15 КР у бік Київщини» від двох каналів — ті самі 15).
+                int have = _active.Values.Where(c => c.Kind == ThreatKind.Missile && c.Zone == "UA" && !c.Launch && !c.Down && c.Pos is not null
+                                                     && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && IsHyper(c.Ammo) == IsHyper(ev.Extra)
+                                                     && ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos) <= 350)
+                                         .Sum(c => Math.Max(1, c.Count));
                 if (ev.Count > have) grp.Count += ev.Count - have;
                 grp.LastUpdate = now;
                 return new TrackUpdate(grp, false, TrackSound.None, Note(grp));

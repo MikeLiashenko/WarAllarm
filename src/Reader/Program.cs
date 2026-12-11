@@ -733,6 +733,7 @@ if (args.Length >= 1 && args[0].Equals("slang", StringComparison.OrdinalIgnoreCa
         var (head, kind, advice) = Slang.LaunchInfo(post, LaunchCount(post));
         Console.WriteLine($"{(LaunchMention(post) ? "✅" : "··")} {post,-54} → {head} [{kind}]{(Slang.MissileWave(post) is { } wv ? $" хвиля {wv}" : "")} {advice}");
     }
+    Console.WriteLine($"хвиля: {Slang.MissileWave("🚀 Сумарно здійснено пуск близько 45-50 крилатих ракет Х-101.")} / {Slang.MissileWave("Загалом у повітрі вже близько 30 ракет")} / {Slang.MissileWave("Попередньо, відбулися пуски ракет Х-101 зТу-160")?.ToString() ?? "—"} / {Slang.MissileWave("з Українки злетіло 5 Ту-160. пуски можливі, вже близько 10 ранку ракети можуть зайти")?.ToString() ?? "—"}");
     Console.WriteLine($"\nМіГ сів: {string.Join(", ", new[] { "МіГ-31К сів", "Відбій по МіГ-31", "Посадка МиГ-31К", "Зліт МіГ-31К" }.Select(p => $"«{p}»={Slang.CarrierLanded(p)}"))}");
     Console.WriteLine("\n── Мінус ──");
     foreach (var post in new[] { "-", "—", "-2", "- 2", "2 мінуса", "обидва мінус", "-1", "-1х.", "мінус", "Минус.", "також мінус", "наче мінус", "Цей мінус.", "Мінус 2", "Мінус 1 🫡", "Мінусяра🫡", "Вже мінус", "Італмас ВПАВ", "Шахеда нема більше", "збили",
@@ -2053,8 +2054,8 @@ static bool LaunchMention(string s)
 // «ПУСК ~160 РАКЕТ», а «зліт до 5 бортів Ту-160» — «ПУСК ~5 РАКЕТ» (борт — літак, а не ракета).
 static int? LaunchCount(string s)
 {
-    var l = Regex.Replace(s.ToLowerInvariant(),
-        @"(?<![\p{L}\d])(?:ту|tu|су|su|м[іи]г|mig|х|x|kh|с|s|ан|іл|ил|кх|іскандер|искандер)[-\s]?\d{1,3}\w*|(?<!\p{L})\d{1,3}\s*(?:бортів|бортов|борти|борта|борт|літак\w*|самол\w*|носі\w*|ту-?шк\w*|тушк\w*)", " ");
+    var l = Regex.Replace(Slang.StripCraft(s.ToLowerInvariant()),
+        @"(?<!\p{L})\d{1,3}\s*(?:х\s*)?(?:бортів|бортов|борти|борта|борт|літак\w*|самол\w*|носі\w*|ту-?шк\w*|тушк\w*)", " ");
     var m = Regex.Match(l, @"(\d{1,3})\s*(?:[a-zа-яїієґ'ʼ\-]+\s+){0,2}(шахед|шахід|бпла|дрон|геран|ціл|од)");
     if (m.Success && int.TryParse(m.Groups[1].Value, out var n) && n is > 0 and <= 1000) return n;
     var m2 = Regex.Match(l, @"пуск\w*\s*~?\s*(\d{1,3})");
@@ -3285,6 +3286,8 @@ async Task OnUpdate(Update update)
     }
 
     // ── 🚀 ПУСКИ (ракети/КАБ/ШАХЕДИ) / зліт носіїв / ракетна небезпека — попередження ─
+    // «Очікуємо близько 36 крилатих ракет», «Загалом у повітрі вже близько 30 ракет» — розмір хвилі: більше на карті разом не буде.
+    if (fromOurChannel && Slang.MissileWave(m.message) is { } wave) tracker.NoteMissileLaunch(wave, DateTime.Now);
     if (fromOurChannel && LaunchMention(m.message))
     {
         bool recent = lastLaunch is { } ll && (DateTime.Now - ll) < TimeSpan.FromMinutes(3);
@@ -3292,8 +3295,6 @@ async Task OnUpdate(Update update)
         // Заголовок за типом: «ПУСКИ КАБ» або «ПУСКИ РАКЕТ», а не все разом; «ЗЛІТ МіГ-31К» — окремо.
         var lCount = LaunchCount(m.message);
         var (head, lKind, advice) = Slang.LaunchInfo(m.message, lCount);
-        // «Очікуємо близько 36 крилатих ракет» — розмір хвилі: більше на карті разом не буде.
-        if (Slang.MissileWave(m.message) is { } wave) tracker.NoteMissileLaunch(wave, DateTime.Now);
         var icon = head.StartsWith("ЗЛІТ") ? "🛫" : lKind == ThreatKind.Kab ? "💣" : "🚀";
         var txt = oneLine.Length > 200 ? oneLine[..200] : oneLine;
         Ui.Line(ConsoleColor.Red, $"{icon} [{time}] {src} · {head} · {oneLine}");

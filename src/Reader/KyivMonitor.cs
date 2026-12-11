@@ -126,7 +126,9 @@ public static class KyivMonitor
         if (RocketGone.IsMatch(low) && !hide && !Regex.IsMatch(low, @"але|проте|однак|ще\s+(?:одн|\d)|нов\p{L}*\s+(?:ракет|пуск)"))
             return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
         // «Залишилося 5 ракет з 25», «Курськ.» (район пуску) — підрахунок / звідки, а не ціль на місто.
-        if (Regex.IsMatch(low, @"залишил\p{L}*\s+\d+\s+(?:ракет|ціл)|^\W*(?:курськ|брянськ|бєлгород|орел|таганрог)\W*$"))
+        // «Загалом у повітрі вже близько 30 ракет» (1.12 11:20) — скільки по країні, а не «Ракета ×30 на Київ».
+        if (Regex.IsMatch(low, @"залишил\p{L}*\s+\d+\s+(?:ракет|ціл)|^\W*(?:курськ|брянськ|бєлгород|орел|таганрог)\W*$"
+                + @"|(?:загалом|всього|усього|разом)\s+(?:\p{L}+\s+){0,3}?\d+|(?:у|в)\s+повітрі\s+(?:\p{L}+\s+){0,2}?\d+\s*(?:ракет|ціл|кр(?!\p{L}))|залишаю\p{L}*\s+(?:в|у)\s+повітр"))
             return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
         if (NoThreatHere.IsMatch(low) && !hide)
             return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);

@@ -1144,7 +1144,8 @@ public sealed class SourceHub
                     if (ev.City is { Length: > 0 } ec && Regex.Match(ev.Raw, Regex.Escape(ec) + @"(?:\s*/\s*[^/\n;,.()]+)+") is { Success: true } alts)
                         phrase = alts.Value;
                     // «Одеса, 6 бандеролей на місто!» — місто названо тут же, на початку поста.
-                    if (cityWord && Regex.Match(ev.Raw, @"^\W*(\p{Lu}[\p{L}'’ʼ\-]{2,})\s*[,:!—–-]") is { Success: true } head
+                    // «Кривий Ріг червоний 🟥. В укриття, зі сходу ракета на місто» (@dnipro_alerts, 11.12 10:32) — Кривий Ріг, а не Дніпро.
+                    if (cityWord && Regex.Match(ev.Raw, @"^\W*(\p{Lu}[\p{L}'’ʼ\-]{2,}(?:\s+\p{Lu}[\p{L}'’ʼ\-]+){0,2})\s*(?:[,:!—–-]|\s+(?:червон|жовт|вибух|гучно|увага|тривог)\p{L}*)") is { Success: true } head
                         && Locate(head.Groups[1].Value, rawObl ?? ev.Oblast, src, bare, out bool headName) is { } hg && headName)
                         g = hg;
                     // «🏍 Чернігів: Реактивний БпЛА в напрямку міста», «Суми - вибухи. Ще БПЛА над містом».
@@ -1408,6 +1409,11 @@ public sealed class SourceHub
     {
         hint = null;
         var p = phrase.Replace('’', '\'').Replace('ʼ', '\'').Replace('`', '\'');
+        // «2 групи ракет вилізли на Корсунь» (11.12 11:15) — Корсунь-Шевченківський на Черкащині, а не окупований
+        // Корсунь на Донеччині («Донеччина: Ракета ×2 → Корсунь»).
+        p = Regex.Replace(p, @"(?<!\p{L})Корсун(?:ь|я|і|ю|ем)?(?![\p{L}\-])", "Корсунь-Шевченківський");
+        // «падають на Черкаську дамбу», «на Черкаський міст» (1.12 11:31) — Черкаси, а не село Черкаське на Дніпропетровщині.
+        p = Regex.Replace(p, @"(?<!\p{L})Черкаськ\p{L}*\s+(?:дамб|міст|мост|ТЕЦ|аеропорт|порт|набережн)\p{L}*", "Черкаси", RegexOptions.IgnoreCase);
         // Дужки: область/район — підказка; інша назва («Траса Слов'янськ/Ізюм (Хрестище)») — точніше місце.
         var inner = new List<string>();
         foreach (Match m in Regex.Matches(p, @"\(([^)]*)\)"))
@@ -1556,7 +1562,7 @@ public sealed class SourceHub
     static (string name, double lat, double lon)? HeadCity(string text) =>
         text.Length > 220 || text.Length > 100 && !(DroneWord.IsMatch(text) || RocketWord.IsMatch(text) || WeaponCatalog.Match(text) is not null)
         || AlarmOnly.IsMatch(text) || AlertNotice.IsMatch(text) ? null :
-        Regex.Match(text, @"^[^\p{L}\n]*(\p{Lu}[\p{L}'’ʼ\-]{2,}(?:\s+\p{Lu}[\p{L}'’ʼ\-]{2,})?)\s*(?:[,:!—–]|\s-\s|\.?[ \t]*\n)") is { Success: true } m
+        Regex.Match(text, @"^[^\p{L}\n]*(\p{Lu}[\p{L}'’ʼ\-]{2,}(?:\s+\p{Lu}[\p{L}'’ʼ\-]{2,})?)\s*(?:[,:!—–]|\s-\s|\.?[ \t]*\n|\s+(?:червон|жовт|вибух|гучно|тривог)\p{L}*)") is { Success: true } m
             ? BigCity(m.Groups[1].Value) : null;
 
     /// Знайти місце з фрази поста. <paramref name="hadName"/> = false — у фразі взагалі
@@ -1606,9 +1612,12 @@ public sealed class SourceHub
         // Велике місто назване прямо («у бік Кременчука/Кіровоградщини») — воно, а не село-тезка з іншого кінця
         // країни (1.12 10:59: «Кременчука» → Кременчуки на Хмельниччині, мітка ракет за 443 км).
         // Саме за назвою міста, а не через Resolve: той вчиться на ходу й міг уже «запам'ятати» «Кременчука» як село.
+        // Але область названо в пості, і в ній є однойменне село, а місто — в іншій області: «Кіровоградщина: Ракета
+        // курсом на Рівне», «на півдні Кіровоградщини, повз Рівне, Добровеличківку» (11.12) — село Рівне, а не Рівне-місто.
         foreach (var v in vars)
             if (!v.EndsWith('.') && Capitals.Values.Concat(BigCities).FirstOrDefault(c => PlaceFinder.Literal(c, v)) is { } bcn
-                && ThreatGeo.Resolve(bcn) is { } bc && bc.name == bcn)
+                && ThreatGeo.Resolve(bcn) is { } bc && bc.name == bcn
+                && !(named is not null && !PlaceFinder.InOblast((bc.lat, bc.lon), named, 30) && PlaceFinder.FindIn(v, named) is not null))
                 return bc;
         if (named is not null)
         {
@@ -1623,7 +1632,9 @@ public sealed class SourceHub
                 if (v.EndsWith('.')) continue;
                 // «Дніпропетровщина: на Запоріжжя» — обласний центр сусідньої області.
                 if (ThreatGeo.Resolve(v) is { } cg && Capitals.Values.Contains(cg.name) && PlaceFinder.Literal(cg.name, v)) return cg;
-                if (PlaceFinder.Unique(v) is { } u0) return u0;
+                // Але не «Гірницький» на Донеччині з «на Дніпропетровщині, повз Гірницьке на Кривий Ріг» (11.12 10:32):
+                // названа область — назва без тезок має бути в ній чи біля межі.
+                if (PlaceFinder.Unique(v) is { } u0 && PlaceFinder.InOblast((u0.lat, u0.lon), named, 60)) return u0;
             }
             // Село прямо за межею (контури спрощені), але не тезка за 50 км.
             foreach (var v in vars)

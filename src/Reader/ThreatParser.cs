@@ -67,7 +67,7 @@ public static class Geo
         var nom = Regex.Replace(s, @"(щ|чч|ч)(ини|ині|ину|иною|ины|ине|иной)$", "$1ина");
         if (nom != s && Oblasts.TryGetValue(nom, out var v2)) return v2;
         // «Харківська область», «Київська обл», «Харьковская область», «Днепропетровской области».
-        if (Regex.Match(s, @"^([\p{L}'’-]+)\s+(?:обл|область|області|области)$") is { Success: true } m)
+        if (Regex.Match(s, @"^([\p{L}'’-]+)\s+(?:обл|область|області|области|областей|областях|областям)$") is { Success: true } m)
         {
             var adj = m.Groups[1].Value;
             foreach (var (stem, obl) in RuAdj)
@@ -105,8 +105,13 @@ public static class ThreatParser
 
     /// <param name="defaultOblast">Контекст області каналу (регіональний монітор пише
     /// «на Бровари» без заголовка) — стартове значення, заголовки в пості його міняють.</param>
+    // «в напрямку Черкаської та Вінницької областей» (11.12 10:49) — дві області, а не село Черкаське на Дніпропетровщині:
+    // «Черкаської області та Вінницької області» — кожна частина далі впізнається як область.
+    static readonly Regex TwoOblasts = new(@"(?<!\p{L})(\p{L}+(?:ськ|цьк|зьк)(?:ої|ій|у|а|ая|ой|ую))\s*(,|та|і|й|и)\s*(\p{L}+(?:ськ|цьк|зьк)(?:ої|ій|у|а|ая|ой|ую))\s+(област\p{L}*|обл\.?)", RegexOptions.IgnoreCase);
+
     public static List<ThreatEvent> Parse(string post, string? defaultOblast = null)
     {
+        post = TwoOblasts.Replace(post, m => $"{m.Groups[1].Value} області {(m.Groups[2].Value == "," ? "та" : m.Groups[2].Value)} {m.Groups[3].Value} області");
         var events = new List<ThreatEvent>();
         string? oblast = defaultOblast; // текущий контекст области (из заголовка "Xщина:")
         int prevMark = 0, mark = 0;
@@ -328,6 +333,10 @@ public static class ThreatParser
         // «20-36 ракет летит в сторону Украины» (11.12) — країна, а не село Українка на Миколаївщині (×20 на карті).
         if (city != null && Regex.IsMatch(city, @"^(?:україн(?!к)|украин(?!к)|росі|росси|рф|білорус|беларус|європ|европ)\p{L}*\W*$", RegexOptions.IgnoreCase))
             city = null;
+        // «в напрямку Черкаської області (та Вінницької області)» — область, а не село Черкаське.
+        if (city != null && Regex.Match(city, @"^(.+?\s+(?:обл\.?|област\p{L}*))(?:\s+(?:та|і|й|и)\s+.+)?$", RegexOptions.IgnoreCase) is { Success: true } ao
+            && Geo.Canonical(ao.Groups[1].Value) is not null)
+            city = ao.Groups[1].Value; // «Черкаської області» — далі впізнається як область
         // «на Черкащину західним курсом», «на Миколаївщину курсом» — лише область.
         // Але не «Миколаївщині з Криму» (після області — назва, не напрямок).
         if (city != null && Regex.Match(city, @"^([\p{L}'\-]+(?:щин|ччин)\p{L}*)\s+(?-i:\p{Ll})(.*)$") is { Success: true } ot && Geo.Canonical(ot.Groups[1].Value) is not null

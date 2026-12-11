@@ -73,7 +73,7 @@ public static class Journal
             {
                 lastSum = at;
                 var ms = tr.Active.Where(t => t.Kind == ThreatKind.Missile && !t.Launch && !t.Down && !t.Covered && t.Pos is not null).ToList();
-                if (ms.Count > 0) Console.WriteLine($"Σ {at:HH:mm} ракет {ms.Sum(t => t.Amount)} (×N {ms.Sum(t => t.Count)}) · {string.Join(", ", ms.Select(t => $"{t.PlaceLabel}×{t.Amount}"))}");
+                if (ms.Count > 0) Console.WriteLine($"Σ {at:HH:mm} ракет {ms.Sum(t => t.Amount)} (×N {ms.Sum(t => t.Count)}) · {string.Join(", ", ms.Select(t => $"{t.PlaceLabel}×{t.Amount}{(Environment.GetEnvironmentVariable("WA_TRACE_POS") == "1" && t.Pos is { } tp ? $"@{tp.lat:0.00},{tp.lon:0.00}" : "")}"))}");
             }
             BallisticStatus(tr, ch, text, at);
             if (Slang.MissileWave(text) is { } wave) tr.NoteMissileLaunch(wave, at); // як наживо в обробнику пусків
