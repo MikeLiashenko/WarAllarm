@@ -1,7 +1,9 @@
+import 'dart:math' show pi;
+
 import 'package:flutter/material.dart';
 
 /// The WarAlarm mark: blue-over-yellow squircle, a black shield with a white
-/// rim and a gold attack drone (Shahed-type, top view) on it.
+/// rim and a gold ballistic missile with a red warhead diving across it.
 ///
 /// No tryzub or other state symbols: Google Play rejected the icon with the
 /// tryzub (11.12.2026, impersonation policy — "image of a government institution").
@@ -60,7 +62,8 @@ class BrandIconPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..color = Colors.white);
 
-    // Drone (Shahed-type, top view, nose up): delta wing, winglets, propeller.
+    // Ballistic missile diving down-right: gold body and fins, red warhead.
+    // Drawn nose-up (x, y in tile units) and turned 145° about the shield centre.
     Path poly(List<double> xy) {
       final p = Path()..moveTo(xy[0] * s, xy[1] * s);
       for (var i = 2; i < xy.length; i += 2) {
@@ -69,19 +72,27 @@ class BrandIconPainter extends CustomPainter {
       return p..close();
     }
 
-    RRect bar(double x, double y, double w, double h) =>
-        RRect.fromRectAndRadius(Rect.fromLTWH(x * s, y * s, w * s, h * s), Radius.circular(w.clamp(0, h) * s / 2));
-    final body = poly(const [
-      .5, .26, .524, .30, .526, .40, .715, .66, .715, .705, .535, .705, .535, .735, //
-      .465, .735, .465, .705, .285, .705, .285, .66, .474, .40, .476, .30,
-    ]);
+    canvas.save();
+    canvas.translate(s * 0.5, s * 0.5);
+    canvas.rotate(145 * pi / 180);
+    canvas.scale(1.05);
+    canvas.translate(-s * 0.5, -s * 0.41);
     final gold = Paint()..shader = const LinearGradient(
         begin: Alignment.topCenter, end: Alignment.bottomCenter,
-        colors: [_gold1, _gold2]).createShader(Rect.fromLTWH(0, s * 0.26, s, s * 0.52));
-    canvas.drawPath(body, gold);
-    canvas.drawRRect(bar(.272, .60, .026, .125), gold);
-    canvas.drawRRect(bar(.702, .60, .026, .125), gold);
-    canvas.drawRRect(bar(.43, .755, .14, .022), gold);
+        colors: [_gold1, _gold2]).createShader(Rect.fromLTWH(0, s * 0.13, s, s * 0.56));
+    canvas.drawPath(poly(const [.444, .30, .556, .30, .556, .66, .444, .66]), gold);
+    canvas.drawPath(poly(const [.444, .55, .385, .64, .385, .69, .444, .66]), gold);
+    canvas.drawPath(poly(const [.556, .55, .615, .64, .615, .69, .556, .66]), gold);
+    final nose = Path()
+      ..moveTo(s * .5, s * .13)
+      ..cubicTo(s * .54, s * .17, s * .556, s * .23, s * .556, s * .30)
+      ..lineTo(s * .444, s * .30)
+      ..cubicTo(s * .444, s * .23, s * .46, s * .17, s * .5, s * .13)
+      ..close();
+    canvas.drawPath(nose, Paint()..shader = const LinearGradient(
+        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        colors: [Color(0xFFFF5A4A), Color(0xFFD8261C)]).createShader(Rect.fromLTWH(0, s * 0.13, s, s * 0.17)));
+    canvas.restore();
     canvas.restore();
   }
 
