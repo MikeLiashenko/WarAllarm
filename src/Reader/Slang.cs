@@ -307,6 +307,20 @@ public static class Slang
     static readonly Regex KinzhalWord = new(@"кинжал|кинджал", O);
     static readonly Regex MlrsWord = new(B + @"(?:рсзо|рсзв|смерч|ураган|торнадо)" + E, O);
     static readonly Regex Threatened = new(@"заход\w*\s+на\s+пуск|на\s+пускові|на\s+пусковые|загроз\w*\s+(?:повторн\w*\s+)?пуск|угроз\w*\s+(?:повторн\w*\s+)?пуск", O);
+    /// Скільки крилатих ракет у хвилі за постом про пуски: найбільше число перед «ракет» («+ пуски ще 8… Вже
+    /// очікуємо 20» → 20, «очікуємо близько 36 крилатих ракет» → 36). Назви техніки («Ту-160», «Х-101») — не число.
+    public static int? MissileWave(string text)
+    {
+        var low = text.ToLowerInvariant();
+        if (!Regex.IsMatch(low, @"пуск|запуск|очіку|ожида") || DroneLaunch.IsMatch(low) || KabWord.IsMatch(low)
+            || Regex.IsMatch(low, @"балістичн|баллистич|іскандер|искандер|кинджал|кинжал|циркон")) return null;
+        low = Regex.Replace(low, @"(?<![\p{L}\d])(?:ту|tu|су|su|м[іи]г|mig|х|x|kh|кх|с|s)[-\s]?\d{1,3}\w*", " ");
+        int best = 0;
+        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:[\p{L}'ʼ\-]+\s+){0,1}(?:ракет|кр(?!\p{L}))"))
+            if (int.TryParse(m.Groups[1].Value, out var n) && n is > 1 and <= 200 && n > best) best = n;
+        return best > 0 ? best : null;
+    }
+    static readonly Regex Expect = new(@"(?:у\s+разі|в\s+случае|на\s+випадок)\s+(?:\p{L}+\s+)?пуск\w*|очіку\w*\s+(?:на\s+)?(?:\p{L}+\s+)?пуск\w*|ожида\w*\s+(?:\p{L}+\s+)?пуск\w*|до\s+пуску|можлив\w*\s+пуск\w*", O);
     static readonly Regex DroneLaunch = new(@"шахед|шахід|бпла|дрон|геран|мопед|балалайк", O);
 
     /// Заголовок і пояснення для поста про пуск / зліт: щоб не було «ПУСКИ РАКЕТ/КАБ»,
@@ -314,11 +328,16 @@ public static class Slang
     public static (string head, ThreatKind kind, string advice) LaunchInfo(string text, int? count)
     {
         var low = text.ToLowerInvariant();
-        bool launchWord = Regex.IsMatch(low, @"пуск|запуск");
+        // «У разі пусків крилатих ракет…», «Очікуємо на пуски Х-101 з 10:00» — пусків ще НЕМА (11.12 06:11 і 08:22:
+        // зліт Ту-160 і очікування пішли як «ПУСК ~5 РАКЕТ» / «ПУСКИ РАКЕТ»).
+        bool expected = Expect.IsMatch(low);
+        bool launchWord = Regex.IsMatch(Expect.Replace(low, " "), @"пуск|запуск");
         if (KinzhalWord.IsMatch(low) && launchWord)
             return ("ПУСК «КИНЖАЛА»", ThreatKind.Ballistic, "☄ До цілі лічені хвилини — негайно в укриття.");
         if (Mig.IsMatch(low) || KinzhalWord.IsMatch(low))
             return ("ЗЛІТ МіГ-31К", ThreatKind.Ballistic, "🛫 Носій «Кинжалів». Ракетна небезпека по всій Україні, поки він у повітрі — будьте в укритті.");
+        if (expected && !launchWord && RocketWord.IsMatch(low) && !DroneLaunch.IsMatch(low) && !Regex.IsMatch(low, @"зл[іе]т|взл[её]т|вил[ье]т|вылет|в\s+повітр|в\s+воздух"))
+            return ("ОЧІКУЮТЬСЯ ПУСКИ РАКЕТ", ThreatKind.Missile, "🛫 Пусків ще нема. Стежте за картою — до підльоту ракет буде час.");
         if (Strategic.IsMatch(low) && !launchWord)
             return ($"ЗЛІТ {PlaneName(low)}", ThreatKind.Missile, "🛫 Стратегічна авіація — носії крилатих ракет. Стежте за картою, до пуску ще є час.");
         if (DroneLaunch.IsMatch(low))

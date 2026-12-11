@@ -388,16 +388,22 @@ public sealed class ThreatTracker
             // (1.12 11:00: «на Кіровоградщину» — ×30 біля Нікополя).
             // «10 КР на Полтавщину», «Крилаті ракети на Харківщині» — та сама група, що вже летить точною міткою поруч
             // (найближча ≤250 км, ≤6 хв; «друга група повз Сумщину» — до найближчої, а не до найбільшої): оновлюємо її число, окремої «Полтавщина (обл.) ×10» не ставимо.
-            if (isNew && ev.Kind == ThreatKind.Missile && (approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal)) && !Slang.NewTarget(ev.Raw)
-                && _active.Values.Where(c => c.Kind == ThreatKind.Missile && c.Zone == "UA" && !c.Launch && !c.Down && !c.Approx && c.Pos is not null
+            List<Threat>? oblGroups = isNew && ev.Kind == ThreatKind.Missile && (approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal)) && !Slang.NewTarget(ev.Raw)
+                ? _active.Values.Where(c => c.Kind == ThreatKind.Missile && c.Zone == "UA" && !c.Launch && !c.Down && !c.Approx && c.Pos is not null
                                             && !c.LastPlace.EndsWith("(обл.)", StringComparison.Ordinal)
                                             && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && SameAmmo(ev.Extra, c.Ammo) && IsHyper(c.Ammo) == IsHyper(ev.Extra)
                                             && ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos) <= 250)
-                       .OrderBy(c => ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos)).FirstOrDefault() is { } grp)
+                       .OrderBy(c => ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos)).ToList()
+                : null;
+            if (oblGroups is { Count: > 0 } && oblGroups[0] is { } grp)
             {
                 _active.Remove(key);
                 _alias.Remove(placeKey);
-                if (ev.Count > grp.Count) grp.Count = ev.Count;
+                // «12 ракет на Кіровоградщину», «25 КР перелітають на Черкащину» — це ВСЯ хвиля над областю, а не
+                // ще 12 біля найближчої мітки. 11.12 10:50 кожен такий пост ставив ×12/×18/×25 іншій мітці ×1 —
+                // на карті разом ~160 ракет при 36 запущених. Додаємо лише те, чого бракує всім міткам поруч.
+                int have = oblGroups.Sum(c => Math.Max(1, c.Count));
+                if (ev.Count > have) grp.Count += ev.Count - have;
                 grp.LastUpdate = now;
                 return new TrackUpdate(grp, false, TrackSound.None, Note(grp));
             }
@@ -1377,7 +1383,41 @@ public sealed class ThreatTracker
     // Сума ×N по області не більша за те, що про неї кажуть зведення. Мітки лишаються всі, менше
     // стає лише ×N: «17 шахедів на Полтавщині» — це ті самі борти, що вже стоять над її містами,
     // а «8 на Лубни» в одного каналу й «5 на Пирятин, 5 на Оржицю» в іншого — та сама група.
+    // ── Розмір хвилі крилатих ракет ───────────────────────────────────────────────
+    // 11.12: 36 запущених Х-101, а на карті разом ~160 — «12 ракет на Кіровоградщину», «18 на Кіровоградщину»,
+    // «25 на Черкащину» від різних каналів ставали ×12/×18/×25 різним міткам однієї хвилі. Сума ×N крилатих
+    // на карті — не більша за названий розмір хвилі (пуски «очікуємо близько 36» або найбільше ×N поста).
+    int _waveN; DateTime _waveAt;
+    DateTime _now;
+    void NoteWaveLocked(int n, DateTime now)
+    {
+        if (now - _waveAt > TimeSpan.FromHours(4)) _waveN = 0;
+        if (n > _waveN) _waveN = n;
+        _waveAt = now;
+    }
+    /// Пост про пуски крилатих з кількістю («очікуємо близько 36 крилатих ракет»).
+    public void NoteMissileLaunch(int n, DateTime now) { lock (_gate) NoteWaveLocked(n, now); }
+    static bool CruiseTrack(Threat t) => t.Kind == ThreatKind.Missile && !t.Launch && !t.Down && !t.Covered && t.Pos is not null && !IsHyper(t.Ammo)
+                                         && !(t.Ammo ?? "").Contains("РСЗВ", StringComparison.Ordinal);
+
     void ReconcileCounts(IReadOnlyDictionary<string, int>? listCaps)
+    {
+        ReconcileCore(listCaps);
+        // Лише коли розмір хвилі назвали в постах про пуски: інакше дві незалежні групи (Град під Ізюмом і Х-101
+        // на Сумщині) стискались би в одну.
+        if (_waveN <= 0 || _now - _waveAt > TimeSpan.FromHours(4)) return;
+        var cruise = _active.Values.Where(CruiseTrack).ToList();
+        if (cruise.Count < 2) return;
+        int cap = Math.Max(_waveN, cruise.Max(t => t.Count));
+        for (int over = cruise.Sum(t => t.Amount) - cap; over > 0; over--)
+        {
+            var most = cruise.Where(t => t.Amount > 1).MaxBy(t => t.Amount);
+            if (most is null) break;
+            most.Trim++;
+        }
+    }
+
+    void ReconcileCore(IReadOnlyDictionary<string, int>? listCaps)
     {
         foreach (var t in _active.Values) { t.Trim = 0; t.Covered = false; }
         // «Бандеролі на Одещину» — та сама група, що вже стоїть точною міткою в області.
@@ -1413,6 +1453,7 @@ public sealed class ThreatTracker
         {
         foreach (var k in _alias.Where(a => !_active.ContainsKey(a.Value)).Select(a => a.Key).ToList())
             _alias.Remove(k);
+        _now = now;
         ReconcileCounts(listCaps);
         foreach (var t in _active.Values.ToList())
         {

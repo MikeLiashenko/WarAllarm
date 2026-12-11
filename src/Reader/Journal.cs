@@ -61,12 +61,22 @@ public static class Journal
         }
         var hub = new SourceHub();
         var tr = new ThreatTracker((49.99, 36.23));
+        bool sumEvery = Environment.GetEnvironmentVariable("WA_TRACE_SUM") == "1";
+        var lastSum = DateTime.MinValue;
         foreach (var (key, at, text) in posts.OrderBy(p => p.at))
         {
             var ch = key[..key.LastIndexOf('#')];
             tr.Tick(at, hub.ListCaps(at), hub.LastListAt);
             if (at.TimeOfDay > to) break;
+            // WA_TRACE_SUM=1: раз на хвилину — скільки ракет разом на карті (як у застосунку: ×N = Amount).
+            if (sumEvery && at.TimeOfDay >= from && (at - lastSum).TotalSeconds >= 60)
+            {
+                lastSum = at;
+                var ms = tr.Active.Where(t => t.Kind == ThreatKind.Missile && !t.Launch && !t.Down && !t.Covered && t.Pos is not null).ToList();
+                if (ms.Count > 0) Console.WriteLine($"Σ {at:HH:mm} ракет {ms.Sum(t => t.Amount)} (×N {ms.Sum(t => t.Count)}) · {string.Join(", ", ms.Select(t => $"{t.PlaceLabel}×{t.Amount}"))}");
+            }
             BallisticStatus(tr, ch, text, at);
+            if (Slang.MissileWave(text) is { } wave) tr.NoteMissileLaunch(wave, at); // як наживо в обробнику пусків
             // Два київські канали йдуть не в хаб, а через місцевий монітор.
             if (ch is "nebo_raketa" or "chyste_neboo")
             {
