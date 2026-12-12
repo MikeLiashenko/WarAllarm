@@ -109,7 +109,7 @@ public static class Journal
     }
 
     // Як наживо (Program.OnUpdate): «чисто по балістиці» знімає балістику, «вибухи у Києві» — вона долетіла.
-    static void BallisticStatus(ThreatTracker tr, string ch, string text, DateTime at)
+    public static void BallisticStatus(ThreatTracker tr, string ch, string text, DateTime at)
     {
         var si = SourceCatalog.Get(ch);
         var local = si is { Oblasts.Length: > 0 and <= 4 } ? si.Oblasts : null;

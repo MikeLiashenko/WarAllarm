@@ -1,0 +1,62 @@
+# 🎯 Полігон: на кожен пуш у main проганяє кейси src/Reader/polygon/*.txt (пости каналів → що має
+# вийти) через теперішній Reader. Розбіжність = баг: одна відкрита issue «🎯 Полігон: баги» з повним
+# звітом (пости, очікували, вийшло, карта); коли все зелене — issue закривається сама.
+# Локально:  cd src/Reader && dotnet run -- polygon
+name: Polygon
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/Reader/**'
+      - '.github/workflows/polygon.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: polygon
+  cancel-in-progress: true
+
+jobs:
+  polygon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build Reader
+        run: dotnet build src/Reader/WarAlarm.Reader.csproj -c Release
+
+      - name: Run polygon
+        id: run
+        working-directory: src/Reader
+        run: |
+          set +e
+          dotnet run -c Release --no-build -- polygon --out polygon-bugs.md | tee polygon.log
+          code=${PIPESTATUS[0]}
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          { echo; echo "---"; echo "Коміт: ${GITHUB_SHA::7} · [прогін](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"; } >> polygon-bugs.md
+          cat polygon-bugs.md >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Report bugs as issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: src/Reader
+        run: |
+          gh label create polygon --color D93F0B --description "Баги з полігону" --force >/dev/null
+          num=$(gh issue list --label polygon --state open --json number --jq '.[0].number')
+          if [ "${{ steps.run.outputs.code }}" != "0" ]; then
+            head -c 60000 polygon-bugs.md > body.md
+            if [ -n "$num" ]; then gh issue edit "$num" --body-file body.md --title "🎯 Полігон: баги"
+            else gh issue create --label polygon --title "🎯 Полігон: баги" --body-file body.md; fi
+            exit 1
+          elif [ -n "$num" ]; then
+            gh issue close "$num" --comment "✅ Полігон зелений на ${GITHUB_SHA::7}"
+          fi

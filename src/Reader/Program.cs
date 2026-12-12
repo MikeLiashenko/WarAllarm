@@ -579,6 +579,20 @@ if (args.Length >= 3 && args[0].Equals("boardsim", StringComparison.OrdinalIgnor
     return;
 }
 
+// ── 🎯 Полігон: пости → що має вийти → звірка, баги в polygon-bugs.md:   dotnet run -- polygon [файл|тека] [--show] [--out звіт.md]
+if (args.Length >= 1 && args[0].Equals("polygon", StringComparison.OrdinalIgnoreCase))
+{
+    MapWriter.Publisher = null; // полігон нічого не публікує
+    var pArgs = args.Skip(1).ToList();
+    int oi = pArgs.IndexOf("--out");
+    var outPath = oi >= 0 && oi + 1 < pArgs.Count ? pArgs[oi + 1] : "polygon-bugs.md";
+    var src = pArgs.Where((a, i) => !a.StartsWith("--") && !(oi >= 0 && i == oi + 1)).FirstOrDefault()
+              ?? (Directory.Exists("polygon") ? "polygon" : Path.Combine("src", "Reader", "polygon"));
+    int bad = Polygon.RunAll(src, pArgs.Contains("--show"), outPath, LaunchMention, LaunchCount);
+    Environment.ExitCode = bad > 0 ? 1 : 0;
+    return;
+}
+
 // ── Як розібрано один пост (мінус / зникла / балістика / пуск):   dotnet run -- why "текст" ["текст2" …]
 if (args.Length >= 2 && args[0].Equals("why", StringComparison.OrdinalIgnoreCase))
 {

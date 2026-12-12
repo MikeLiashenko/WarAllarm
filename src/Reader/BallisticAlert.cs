@@ -210,6 +210,17 @@ public static class BallisticAlert
     /// Забути район пуску (офлайн-тести: кожен рядок — окрема ситуація).
     public static void ForgetSite() { lock (Gate) _lastSite = null; }
 
+    /// Усе з нуля (полігон: кожен кейс — окрема ніч).
+    public static void Reset()
+    {
+        lock (Gate)
+        {
+            Active.Clear(); CancelledAt.Clear(); LateClear.Clear(); SourceRaised.Clear();
+            _allClear = DateTime.MinValue; _clearedFrom = Array.Empty<string>();
+            _ppoAt = DateTime.MinValue; _ppoOblasts = Array.Empty<string>(); _lastSite = null;
+        }
+    }
+
     public static string[] ScopeOf(IEnumerable<string> localCanon, string text, DateTime? at = null)
     {
         var said = Mentioned(text);

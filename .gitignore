@@ -39,3 +39,7 @@ src/Reader/sources_check_error.txt
 # --- build_all.bat output ---
 release/
 src/Reader/citysim_*.jpg
+
+# Полігон: звіт про баги (генерується)
+src/Reader/polygon-bugs.md
+polygon-bugs.md
