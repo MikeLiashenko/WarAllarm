@@ -128,6 +128,11 @@ public sealed class ThreatTracker
     public TrackUpdate? Ingest(KhEvent e, string zone, DateTime now)
     {
         var low = e.Raw.ToLowerInvariant();
+        // Київський монітор: «Ракета», «крилата» під час атаки Х-22 (12.12 10:53–11:11) — це Х-22 (3500 км/г), а не 800.
+        // («балістика» в ракети від монітора — теж не тип: FitAmmo її відкидає, і лишалось 800.)
+        if (e.Kind == ThreatKind.Missile && (GuessedAmmo(e.Extra) || FitAmmo(e.Kind, e.Extra) is null)
+            && !Regex.IsMatch(low, @"калібр|калибр|х-?101|х-?555|х-?59|х-?69|бандерол|балісти|баллист|іскандер|искандер|кинджал|кинжал|циркон"))
+            lock (_gate) if (Kh22Context(now) is { } kam) e = e with { Extra = kam };
 
         // Отбой по городу — гасим все цели этой зоны (это делает Program через Sweep/clear).
         if (e.Signal is KhSignal.AlarmOff)
@@ -308,7 +313,7 @@ public sealed class ThreatTracker
                 && !_active.Values.Any(c => CruiseTrack(c) && c.Zone == "UA" && NamedCruise.IsMatch(c.Ammo ?? "") && now - c.LastUpdate <= TimeSpan.FromMinutes(10))
                 && (_active.Values.Where(c => Kh22Track(c) && now - c.LastUpdate <= TimeSpan.FromMinutes(4)
                                              && (c.DrawPos(now) ?? c.Pos) is { } kp && ThreatGeo.Km(kp, pos) <= (ev.Kind == ThreatKind.Target ? 150 : 300))
-                                 .MaxBy(c => c.LastUpdate)?.Ammo ?? (kh22Recent && ev.Kind == ThreatKind.Missile ? _kh22Ammo : null)) is { } khAmmo)
+                                 .MaxBy(c => c.LastUpdate)?.Ammo ?? (kh22Recent && ev.Kind == ThreatKind.Missile ? Kh22Context(now) : null)) is { } khAmmo)
                 ev = ev with { Kind = ThreatKind.Missile, Extra = khAmmo };
             if (ev.Kind == ThreatKind.Missile && Kh22Ammo.IsMatch(ev.Extra ?? ""))
             {
@@ -1659,6 +1664,14 @@ public sealed class ThreatTracker
     DateTime _kh22At, _fastClearAt;
     string _kh22Ammo = "Х-22";
     static readonly Regex Again = new(@"(?<!\p{L})(?:ще|ещ[её]|знову|снова|нов\p{L}*|повторн\p{L}*|пуск\p{L}*|запуск\p{L}*)(?!\p{L})", RegexOptions.IgnoreCase);
+    /// Канали пишуть про Х-22/32 чи Ту-22М3 (загроза, пуски) — «ракета» без типу в найближчі 15 хв — це вона.
+    public void NoteKh22(DateTime now) { lock (_gate) if (now > _kh22At) _kh22At = now; }
+    /// Тип для «ракети» без назви під час атаки Х-22/32 (якщо паралельно не летять названі крилаті).
+    string? Kh22Context(DateTime now) =>
+        now - _kh22At <= TimeSpan.FromMinutes(15)
+        && !_active.Values.Any(c => CruiseTrack(c) && NamedCruise.IsMatch(c.Ammo ?? "") && now - c.LastUpdate <= TimeSpan.FromMinutes(10))
+            ? _kh22Ammo : null;
+
     public int ClearFastMissiles(DateTime now)
     {
         lock (_gate) { if (now - _kh22At > TimeSpan.FromMinutes(15)) return 0; _fastClearAt = now; }

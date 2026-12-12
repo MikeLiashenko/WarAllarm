@@ -328,7 +328,7 @@ public static class ThreatGeo
         return kind switch
         {
             ThreatKind.Ballistic => 4000,             // баллистика — секунды
-            ThreatKind.Missile   => a.Contains("циркон") ? 6000 : 800, // крылатая ~800, Циркон гиперзвук
+            ThreatKind.Missile   => a.Contains("циркон") ? 6000 : System.Text.RegularExpressions.Regex.IsMatch(a, @"х-?22|х-?32|x-?22|x-?32") ? 3500 : a.Contains("кинджал") || a.Contains("кинжал") ? 4500 : 800, // крылатая ~800, Циркон/Х-22 — надзвук
             ThreatKind.Kab       => 600,              // планирующая авиабомба (~600 км/ч)
             ThreatKind.Aviation  => 900,              // носитель уже пускает КАБ
             ThreatKind.Drone     => a.Contains("реакт") ? 500 : 180, // шахед 180, реактивный ~500

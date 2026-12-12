@@ -5494,7 +5494,11 @@ double speedKmMin(String cat, String label) {
   final a = label.toLowerCase();
   if (cat == 'balist') return 67;
   if (cat == 'banderol') return 13;
-  if (cat == 'missile') return a.contains('циркон') ? 100 : 13;
+  if (cat == 'missile') {
+    if (a.contains('циркон')) return 100;
+    if (RegExp(r'[хx]-?(22|32)|кинджал|кинжал').hasMatch(a)) return 60; // Х-22/32 ~3500 км/год
+    return 13;
+  }
   if (cat == 'kab') return 15;
   if (cat == 'fpv') return 1.7; // ФПВ ~100 км/год
   return a.contains('реакт') ? 8 : 3; // shahed ~3 km/min

@@ -689,7 +689,7 @@ function build(){
     var nlab = t.n>1 ? el('text',{'class':'tlabel',fill:col},'×'+t.n) : null;   // ×N
     var plab = t.place ? el('text',{'class':'plabel',fill:col},esc(t.place)) : null; // назва міста цілі (за зумом)
     figNodes.push({g:g,pred:pred,ghost:ghost,predlab:predlab,nlab:nlab,plab:plab,approx:approx,
-      lon0:t.lon,lat0:t.lat,mlon:t.lon,mlat:t.lat,rot:rot,known:known,base:figScale(t.cat),spd:speedKmMin(t),seen:(t.seen||S.ts)});
+      lon0:t.lon,lat0:t.lat,mlon:t.lon,mlat:t.lat,rot:rot,known:known,base:figScale(t.cat),spd:(t.kmh>0?t.kmh/60:speedKmMin(t)),seen:(t.seen||S.ts)});
   });
   // дом
   var hp=P(S.home.lon,S.home.lat);
@@ -1010,7 +1010,7 @@ function renderSettings(){
 }
 // ── ШІ: евристичний помічник (ризик, прогноз курсу, патерни) ─────────────────
 function speedKmMin(t){var a=(t.label||'').toLowerCase();
-  if(t.cat==='balist')return 67; if(t.cat==='missile')return a.indexOf('циркон')>=0?100:13;
+  if(t.cat==='balist')return 67; if(t.cat==='missile')return a.indexOf('циркон')>=0?100:/[хx]-?(22|32)|кинджал|кинжал/.test(a)?60:13;
   if(t.cat==='kab')return 15; return a.indexOf('реакт')>=0?8:3;}          // шахед ~3 км/хв
 function riskOf(pl){
   var arr=placeThreats(pl);

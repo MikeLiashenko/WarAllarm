@@ -113,6 +113,7 @@ public static class Journal
     {
         var si = SourceCatalog.Get(ch);
         var local = si is { Oblasts.Length: > 0 and <= 4 } ? si.Oblasts : null;
+        if (Slang.Kh22Mention(text)) tr.NoteKh22(at);
         if (ThreatTracker.MissileClearNow(text)) tr.ClearFastMissiles(at);
         if (ThreatTracker.BallisticClearNow(text)) tr.ClearBallistic(local);
         else if (System.Text.RegularExpressions.Regex.Match(text, @"вибух\w*\s+(?:у|в|на)\s+([А-ЯІЇЄҐ][\p{L}'’ʼ\-]+)") is { Success: true } vm

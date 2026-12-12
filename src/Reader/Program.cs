@@ -3290,6 +3290,8 @@ async Task OnUpdate(Update update)
     // ── 🚀 ПУСКИ (ракети/КАБ/ШАХЕДИ) / зліт носіїв / ракетна небезпека — попередження ─
     // «Очікуємо близько 36 крилатих ракет», «Загалом у повітрі вже близько 30 ракет» — розмір хвилі: більше на карті разом не буде.
     if (fromOurChannel && Slang.MissileWave(m.message) is { } wave) tracker.NoteMissileLaunch(wave, DateTime.Now);
+    // «Загроза застосування ракет Х-22/32» — «ракета» без типу далі летить 3500 км/г, а не як крилата 800.
+    if (fromOurChannel && Slang.Kh22Mention(m.message)) tracker.NoteKh22(DateTime.Now);
     if (fromOurChannel && LaunchMention(m.message))
     {
         bool recent = lastLaunch is { } ll && (DateTime.Now - ll) < TimeSpan.FromMinutes(3);
