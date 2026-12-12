@@ -247,6 +247,8 @@ public static class MapWriter
         sb.Append(",\"carrier\":").Append(CarrierJson.Length > 0 ? CarrierJson : "{}");
         // ✈ Зони тактичної авіації / загрози КАБ над областями.
         sb.Append(",\"aviation\":").Append(AviationFeed.Json(now));
+        // ✈ Літаки-носії (Ту-22М3 / Ту-95МС / Ту-160, тактична над морями): точка, мета, швидкість — рух рахує клієнт.
+        sb.Append(",\"planes\":").Append(AirFleet.Json(now));
         sb.Append(",\"night\":").Append(NightJson.Length > 0 ? NightJson : "{}");
         sb.Append(",\"outlook\":").Append(OutlookJson.Length > 0 ? OutlookJson : "{}");
         sb.Append(",\"sources\":").Append(SourcesJson.Length > 0 ? SourcesJson : "{}");

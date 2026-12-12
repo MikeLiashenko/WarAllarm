@@ -1096,6 +1096,7 @@ class _MapPainter extends CustomPainter {
     // --- Hot-zone glow under target clusters (radial gradient: a blur per target per frame was heavy) ---
     if (!dimTargets) {
       for (final t in targets) {
+        if (t.id.startsWith('plane:')) continue; // літак-носій над РФ / морем — не «гаряча зона»
         // Де мітка зараз: «на Харків» ще не над Харковом.
         final hm = motionOf(t, nowMs, frozen: dimTargets);
         final p = _toScreen(fit.project(hm.lon, hm.lat));

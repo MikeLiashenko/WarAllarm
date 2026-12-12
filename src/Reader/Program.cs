@@ -409,6 +409,9 @@ if (args.Length >= 2 && args[0].Equals("mappng", StringComparison.OrdinalIgnoreC
         kab.From = LaunchSites.KabRelease((48.74, 37.58)); kab.FromName = "скид КАБ"; kab.FromGuess = true; kab.To = (48.74, 37.58); kab.LaunchAt = DateTime.Now.AddSeconds(-50); demoT.Add(kab);
         AviationFeed.Ingest("💣КАБи на північ Харківщини! Активність тактичної авіації", new[] { "Харківська" }, "demo", DateTime.Now);
         LaunchGroups.Add(LaunchFeed.ParseLaunch("по пусках шахедів:\n15 штук з Курська")!, DateTime.Now.AddMinutes(-40));
+        // Ту-22М3 на рубежах (над картою, притиснуті до краю) і Су-34 над Азовським морем.
+        AirFleet.Ingest("4 борти Ту-22м3 заходять на пускові рубежі в Брянській області", "demo", DateTime.Now);
+        AirFleet.Ingest("Су-34 нарізає кола в акваторії Азовського моря", "demo", DateTime.Now);
     }
     var a0 = RiskModel.For((HomeLat, HomeLon), demoT.Select(t => (t, t.Amount)).ToList());
     var png = MapImage.Render((HomeLat, HomeLon), demoT, $"WarAlarm · {MyCity}",
@@ -580,6 +583,39 @@ if (args.Length >= 3 && args[0].Equals("boardsim", StringComparison.OrdinalIgnor
 }
 
 // ── 🎯 Полігон: пости → що має вийти → звірка, баги в polygon-bugs.md:   dotnet run -- polygon [файл|тека] [--show] [--out звіт.md]
+// ── ✈ Літаки-носії з журналу:   dotnet run -- planes <journal.jsonl|папка> [...]
+// Кожен пост → AirFleet; друкує пости, що змінили групи, і самі групи.
+if (args.Length >= 2 && args[0].Equals("planes", StringComparison.OrdinalIgnoreCase))
+{
+    MapWriter.Publisher = null; // нічого не публікуємо
+    var files = args.Skip(1).SelectMany(a => Directory.Exists(a) ? Directory.GetFiles(a, "*.jsonl").OrderBy(f => f).ToArray() : new[] { a }).ToList();
+    foreach (var f in files)
+    {
+        var day = DateTime.TryParse(Path.GetFileNameWithoutExtension(f), out var dd) ? dd.Date : DateTime.Today;
+        var lastT = TimeSpan.Zero;
+        foreach (var line in File.ReadLines(f))
+        {
+            if (!line.Contains("\"kind\":\"post\"")) continue;
+            using var doc = System.Text.Json.JsonDocument.Parse(line);
+            var r = doc.RootElement;
+            var tt = TimeSpan.Parse(r.GetProperty("t").GetString()!);
+            if (tt < lastT - TimeSpan.FromHours(6)) day = day.AddDays(1);
+            lastT = tt;
+            var at = day + tt;
+            var ch = r.GetProperty("ch").GetString() ?? "";
+            var text = r.GetProperty("text").GetString() ?? "";
+            bool sw = AirFleet.Sweep(at);
+            if (AirFleet.Ingest(text, ch, at) || sw)
+            {
+                Console.WriteLine($"{at:dd.MM HH:mm} @{ch}: {text.Replace("\n", " ⏎ ")[..Math.Min(160, text.Replace("\n", " ⏎ ").Length)]}");
+                foreach (var g in AirFleet.Active)
+                    Console.WriteLine($"      #{g.Id} {AirFleet.Line(g, at)}  [{(g.PosAt_(at) is { } p ? $"{p.lat:0.00},{p.lon:0.00}" : "—")}{(AirFleet.Near(g, at) ? " на карті" : "")}]");
+            }
+        }
+    }
+    return;
+}
+
 if (args.Length >= 1 && args[0].Equals("polygon", StringComparison.OrdinalIgnoreCase))
 {
     MapWriter.Publisher = null; // полігон нічого не публікує
@@ -2392,6 +2428,10 @@ string StatusAt(double lat, double lon)
     }
     if (carrierUp is { } cu && DateTime.Now - cu < TimeSpan.FromMinutes(60))
         sb.AppendLine($"\n🛫 <b>МіГ-31К у повітрі</b> (зліт о {cu:HH:mm}) — носій «Кинжалів». Будь в укритті, поки не сяде.");
+    // ✈ Стратегічна авіація — ракети по всій країні, тож показуємо всім.
+    var strat = AirFleet.Lines(DateTime.Now, strategicOnly: true).ToList();
+    if (strat.Count > 0)
+        sb.AppendLine("\n<b>Стратегічна авіація</b>\n" + string.Join("\n", strat.Select(H)));
     if (AviationFeed.At(lat, lon) is { } av)
         sb.AppendLine($"\n✈ <b>{(av.Planes ? "Тактична авіація" : "Авіація")}{(av.Kab ? " · загроза КАБ" : "")}</b> над твоєю областю"
             + $" (востаннє {av.Last:HH:mm}, каналів: {av.Srcs.Count}). КАБ летить 40–70 км — тримайся укриття.");
@@ -3033,6 +3073,7 @@ _ = Task.Run(async () =>
                 Ui.Line(ConsoleColor.Green, "☢️ Радіаційна небезпека — знято (немає нових повідомлень).");
                 dirty = true;
             }
+            if (AirFleet.Sweep(DateTime.Now)) dirty = true; // літаки сіли / давно мовчать
             if (dirty || tracker.Active.Count > 0) MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now);
         }
         catch { /* пульс не должен ронять слушателя */ }
@@ -3182,6 +3223,12 @@ async Task OnUpdate(Update update)
         }
         if (AviationFeed.Ingest(m.message, avFallback, src, DateTime.Now))
             Ui.Line(ConsoleColor.DarkYellow, $"✈  [{time}] {src} · авіація/КАБ — {string.Join(", ", AviationFeed.Active.Select(z => z.Canon + (z.Kab ? " (КАБ)" : "")))}");
+        // ✈ Ту-22М3 / Ту-95МС / Ту-160 (і тактична над морями): де, куди, фаза — до пусків.
+        if (AirFleet.Ingest(m.message, src, DateTime.Now))
+        {
+            foreach (var l in AirFleet.Lines(DateTime.Now)) Ui.Line(ConsoleColor.DarkYellow, $"✈  [{time}] {src} · {l}");
+            MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now);
+        }
 
         // ☄ Балістика летить лічені хвилини: «чисто по балістиці» знімає її одразу,
         // «вибухи у Києві» — та, що летіла туди, уже долетіла (не «летить» після вибухів).
@@ -3964,6 +4011,7 @@ async Task WarmStart()
             }
             else
             {
+                AirFleet.Ingest(msg.message, uname, when); // літаки в повітрі вже кілька годин — не чекаємо наступного поста
                 var events = ThreatParser.Parse(msg.message);
                 if (events.Any(x => x.Kind == ThreatKind.AllClear)) tracker.SweepUaClear(events);
                 tracker.SweepUaOblasts(events);

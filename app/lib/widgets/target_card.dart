@@ -104,7 +104,11 @@ class TargetCard extends StatelessWidget {
       if (m.uncertKm > 0)
         (Icons.blur_circular_rounded, 'Тиша', '${m.quietMin.round()} хв без даних — може бути в радіусі ~${m.uncertKm.round()} км'),
       (Icons.straighten_rounded, 'До «${place.name}»', '${km.round()} км'),
-      (Icons.timer_outlined, 'Підліт', eta),
+      // Літак-носій не летить на місто — він пускає ракети з рубежів.
+      if (t.id.startsWith('plane:'))
+        (Icons.rocket_launch_outlined, 'Загроза', 'носій ракет — пуски можливі з рубежів')
+      else
+        (Icons.timer_outlined, 'Підліт', eta),
       (Icons.speed_rounded, 'Швидкість', '${kmh.round()} км/год'),
       if (!m.launch && !m.orbiting && (t.heading != null || m.isFlight))
         (Icons.explore_outlined, 'Курс',

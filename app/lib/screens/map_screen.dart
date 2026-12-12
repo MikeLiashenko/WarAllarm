@@ -80,7 +80,7 @@ class _MapScreenState extends State<MapScreen> {
     final settings = context.watch<SettingsController>();
     final focus = context.watch<TargetFocusController>();
     // Real targets + launch groups flying their typical route (forecast, map only).
-    final allTargets = [...data.targets, ...data.launches, ...data.aviation];
+    final allTargets = [...data.targets, ...data.launches, ...data.aviation, ...data.planes];
     // A chip was tapped: only that kind on the map (it vanished — show all again).
     final kind = _kind != null && allTargets.any((t) => iconKey(t.cat, t.label) == _kind) ? _kind : null;
     final mapTargets = kind == null

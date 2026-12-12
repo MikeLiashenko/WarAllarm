@@ -565,6 +565,19 @@ public static class MapImage
             canvas.Restore();
             labels.Add((L("прогноз", "прогноз"), new SKPoint(at.X, at.Y + 30), CatColor(cat), 13, 'c'));
         }
+        // ✈ Літаки-носії (Ту-22М3 на рубежах під Брянськом, Су-34 над Азовським) — поза рамкою притиснуті до краю.
+        foreach (var g in AirFleet.Active)
+        {
+            if (!AirFleet.Near(g, now) || g.PosAt_(now) is not { } gp) continue;
+            if (focus is not null && !ShowAt(gp)) continue; // карта зони — лише якщо літак над нею
+            double cla = Math.Clamp(gp.lat, Lat1 - LatSpan + 0.2, Lat1 - 0.18), clo = Math.Clamp(gp.lon, Lon0 + 0.2, Lon0 + LonSpan - 0.2);
+            var pa = P(clo, cla);
+            var pc = g.Strategic ? "strat" : "avia";
+            DrawFig(canvas, pa, g.HeadingNow ?? 0, pc, CatColor(pc), Ppu * (g.Strategic ? 1.15f : 1f));
+            labels.Add(($"{g.Type}{(g.N > 1 ? $" ×{g.N}" : "")} · {AirFleet.PhaseText(g)}", new SKPoint(pa.X, pa.Y + 34), CatColor(pc), 13, 'c'));
+            var where = g.Where + (g.DestName.Length > 0 ? $" — на {g.DestName}" : "");
+            if (where.Length > 0) labels.Add((where, new SKPoint(pa.X, pa.Y + 49), CatColor(pc), 12, 'c'));
+        }
         foreach (var (t, _) in drawn)
         {
             var cat = Cat(t);
@@ -1251,6 +1264,7 @@ public static class MapImage
         "shahed_jet" => new SKColor(0xFF, 0x91, 0x24),
         "kab" => new SKColor(0xC7, 0x7D, 0xFF),
         "avia" => new SKColor(0x7D, 0xD3, 0xFC),
+        "strat" => new SKColor(0xA3, 0xE6, 0x35),
         "fpv" => new SKColor(0x2D, 0xD4, 0xBF),
         "hyper" => new SKColor(0x3F, 0xD0, 0xFF),
         _ => new SKColor(0x9A, 0xA6, 0xB2),
@@ -1366,6 +1380,11 @@ public static class MapImage
             ("M-2.3,4.4 L-1.6,4.4 L-1.9,7.6 L-2.6,7.6 Z", 'd'),
             ("M-1.2,7.8 L1.2,7.8 L1.2,9.6 L-1.2,9.6 Z", 'd'),
             ("M0,-7.4 C0.7,-7.2 0.75,-5.4 0,-4.8 C-0.75,-5.4 -0.7,-7.2 0,-7.4 Z", 'l'),
+        },
+        ["strat"] = new[] // стратегічний бомбардувальник (Ту-22М3 / Ту-160 / Ту-95МС): довгий фюзеляж, стрілоподібні крила
+        {
+            ("M0,-12 L1,-9 L1.2,-3 L10,4.5 L10,5.6 L1.3,2.8 L1.2,7.5 L4.2,10.2 L4.2,11 L0.9,10.2 L0,11.4 L-0.9,10.2 L-4.2,11 L-4.2,10.2 L-1.2,7.5 L-1.3,2.8 L-10,5.6 L-10,4.5 L-1.2,-3 L-1,-9 Z", ' '),
+            ("M0,-9.6 C0.6,-9.2 0.6,-7.6 0,-7.1 C-0.6,-7.6 -0.6,-9.2 0,-9.6 Z", 'l'),
         },
         ["fpv"] = new[] // ФПВ / квадрокоптер згори: рама Х, чотири гвинти
         {

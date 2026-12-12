@@ -85,6 +85,13 @@ class MapDataController extends ChangeNotifier {
   List<MapTarget> _aviation = const [];
   List<MapTarget> get aviation => _aviation;
 
+  /// ✈ Літаки-носії (Ту-22М3 / Ту-95МС / Ту-160, тактична над морем): на карті — ті, що до ~1300 км
+  /// від України (поза картою — біля її краю); [planeNotes] — усі стратеги для «Зараз».
+  List<MapTarget> _planes = const [];
+  List<MapTarget> get planes => _planes;
+  List<PlaneNote> _planeNotes = const [];
+  List<PlaneNote> get planeNotes => _planeNotes;
+
   List<AnalyticsRow> _rows = const [];
   List<AnalyticsRow> get rows => _rows;
 
@@ -203,6 +210,7 @@ class MapDataController extends ChangeNotifier {
     if (_showDemo) {
       _targets = _demoTargets();
       _rows = _demoRows();
+      _parsePlanes(_demoPlanes());
     }
     _sub = _rtdb.stream('state').listen(_onData, onError: (_) {});
     // Data can go stale without any new event arriving — re-check on a timer.
@@ -220,6 +228,7 @@ class MapDataController extends ChangeNotifier {
     if (!_live) {
       _targets = value ? _demoTargets() : const [];
       _rows = value ? _demoRows() : const [];
+      _parsePlanes(value ? _demoPlanes() : null);
     }
     notifyListeners();
   }
@@ -430,6 +439,53 @@ class MapDataController extends ChangeNotifier {
     ];
   }
 
+  /// state.planes → plane markers (fly from the post's point to [to] at [kmh]) + notes for «Зараз».
+  void _parsePlanes(dynamic raw) {
+    final map = <MapTarget>[], notes = <PlaneNote>[];
+    if (raw is List) {
+      for (final p in raw.whereType<Map>()) {
+        if (p['lat'] is! num || p['lon'] is! num) continue;
+        final strat = p['strat'] == true;
+        final to = p['to'] is List && (p['to'] as List).length == 2
+            ? [((p['to'] as List)[0] as num).toDouble(), ((p['to'] as List)[1] as num).toDouble()]
+            : null;
+        final lat = (p['lat'] as num).toDouble(), lon = (p['lon'] as num).toDouble();
+        final type = (p['type'] ?? '').toString();
+        final n = math.max(1, (p['n'] as num?)?.toInt() ?? 1);
+        final where = (p['where'] ?? '').toString(), toName = (p['toName'] ?? '').toString();
+        if (strat) {
+          notes.add(PlaneNote(
+            title: '$type${n > 1 ? ' ×$n' : ''} — ${p['phaseText'] ?? ''}',
+            body: (p['text'] ?? '').toString().replaceFirst(RegExp(r'^✈\s*'), ''),
+            weapon: (p['weapon'] ?? '').toString(),
+            seenMs: (p['ts'] as num?)?.toInt() ?? 0,
+          ));
+        }
+        if (p['near'] != true) continue;
+        map.add(MapTarget(
+          id: (p['id'] ?? 'plane:$type').toString(),
+          label: type,
+          cat: 'avia',
+          lat: lat,
+          lon: lon,
+          heading: (p['hdg'] as num?)?.toDouble(),
+          amount: n,
+          place: toName.isNotEmpty ? '$where → $toName' : where,
+          stageLabel: (p['phaseText'] ?? '').toString(),
+          seenMs: (p['ts'] as num?)?.toInt() ?? 0,
+          sources: (p['src'] as num?)?.toInt() ?? 0,
+          kmh: (p['kmh'] as num?)?.toDouble() ?? 800,
+          from: [lat, lon],
+          to: to,
+          t0: (p['t0'] as num?)?.toInt() ?? 0,
+          orbit: p['circling'] == true,
+        ));
+      }
+    }
+    _planes = map;
+    _planeNotes = notes;
+  }
+
   /// state.launches → forecast markers that fly the typical route from the launch site.
   static List<MapTarget> _parseLaunches(dynamic raw) {
     if (raw is! List) return const [];
@@ -500,6 +556,7 @@ class MapDataController extends ChangeNotifier {
     _targets = [for (final x in t) _forHome(x)];
     _launches = _parseLaunches(data['launches']);
     _aviation = _parseAviation(data['aviation']);
+    _parsePlanes(data['planes']);
 
     final rawR = data['rows'];
     _rows = rawR is List
@@ -581,6 +638,20 @@ class MapDataController extends ChangeNotifier {
 
   // --- Demo data --------------------------------------------------------------
 
+  /// Демо: 4 Ту-22М3 летять із Смоленщини на пускові рубежі, Ту-160 далеко (лише в «Зараз»), Су-34 над Азовським.
+  List<Map<String, Object>> _demoPlanes() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return [
+      {'id': 'plane:1', 'type': 'Ту-22М3', 'n': 4, 'strat': true, 'phaseText': 'летять', 'where': 'Смоленська обл.', 'lat': 54.8, 'lon': 32.9,
+       't0': now - 300000, 'to': [52.88, 34.9], 'toName': 'пускові рубежі', 'kmh': 820, 'near': true, 'weapon': 'Х-22/32', 'ts': now,
+       'text': '✈ Ту-22М3 ×4 — летять · Смоленська обл. → пускові рубежі (з Оленья) · на рубежах ~10:35'},
+      {'id': 'plane:2', 'type': 'Ту-160', 'n': 5, 'strat': true, 'phaseText': 'летять', 'where': 'Комі', 'lat': 63.5, 'lon': 54.0,
+       't0': now, 'kmh': 850, 'near': false, 'weapon': 'Х-101/555', 'ts': now, 'text': '✈ Ту-160 ×5 — летять · Комі (з Українка)'},
+      {'id': 'plane:3', 'type': 'Су-34', 'n': 1, 'strat': false, 'phaseText': 'кружляє', 'where': 'Азовське море', 'lat': 46.0, 'lon': 36.6,
+       't0': now, 'kmh': 750, 'near': true, 'circling': true, 'ts': now},
+    ];
+  }
+
   List<MapTarget> _demoTargets() {
     final now = DateTime.now().millisecondsSinceEpoch;
     return [
@@ -661,4 +732,14 @@ class MapDataController extends ChangeNotifier {
     _staleTick?.cancel();
     super.dispose();
   }
+}
+
+
+/// ✈ Стратегічна авіація для «Зараз»: «Ту-22М3 ×4 — летять», де / куди / з якого аеродрому.
+class PlaneNote {
+  const PlaneNote({required this.title, required this.body, this.weapon = '', this.seenMs = 0});
+  final String title;
+  final String body;
+  final String weapon;
+  final int seenMs;
 }

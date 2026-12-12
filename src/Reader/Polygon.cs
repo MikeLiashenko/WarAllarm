@@ -32,6 +32,11 @@ using System.Text.RegularExpressions;
 //   ? мінус 2 / ? мінус -            ← «мінус» (збито) з поста
 //   ? клас Threat                    ← BallisticAlert.Classify (None Threat Cancel EnemyPpo Lower)
 //   ? показати                       ← не перевірка: надрукувати карту (для написання кейсів)
+// Літаки-носії (AirFleet):
+//   ? літак Ту-22М3 >= 3             ← бортів цього типу (×N), без типу — усіх
+//   ? літак Ту-22М3 біля Орел 150 км ← група зараз біля місця (за замовчуванням 150 км)
+//   ? літак Ту-160 фаза пуски        ← фаза: у повітрі / летять / на пускових рубежах / пуски / повертаються / сіли / переліт
+//   ? нема літаків                   ← жодної групи (можна з типом)
 public static class Polygon
 {
     public sealed record Post(DateTime At, string Ch, string Text, int Line);
@@ -119,7 +124,7 @@ public static class Polygon
             if (t > Now) Now = t;
         }
         /// Наживо трекер тікає кожні кілька секунд — перевіряємо карту вже після цього, а не посеред поста.
-        public void Settle() => Tr.Tick(Now, Hub.ListCaps(Now), Hub.LastListAt, Hub.ListTimes(Now));
+        public void Settle() { Tr.Tick(Now, Hub.ListCaps(Now), Hub.LastListAt, Hub.ListTimes(Now)); AirFleet.Sweep(Now); }
     }
 
     public static int RunAll(string path, bool show, string outPath, Func<string, bool> launchMention, Func<string, int?> launchCount)
@@ -130,6 +135,7 @@ public static class Polygon
         foreach (var c in cases)
         {
             BallisticAlert.Reset();
+            AirFleet.Reset();
             var run = new Run();
             var mine = new List<Fail>();
             foreach (var step in c.Steps)
@@ -168,6 +174,8 @@ public static class Polygon
         var (tr, hub, at, ch, text) = (run.Tr, run.Hub, p.At, p.Ch, p.Text);
         var si = SourceCatalog.Get(ch);
         Journal.BallisticStatus(tr, ch, text, at); // Х-22, «чисто по ракетах/балістиці», «вибухи у …»
+        AirFleet.Sweep(at);
+        AirFleet.Ingest(text, ch, at);
         BallisticWatch(si, text, at);
         if (Slang.MissileWave(text) is { } wave) tr.NoteMissileLaunch(wave, at);
         if (show) Console.WriteLine($"   {at:HH:mm:ss} @{ch}: {text.Replace("\n", " ⏎ ")}");
@@ -217,6 +225,10 @@ public static class Polygon
     // ── перевірки ──
     static readonly Regex CountRe = new(
         @"^(?:(?<neg>нема|немає)\s+|(?<yes>є)\s+)?(?<speed>швидкість\s+)?(?<kind>\S+)(?:\s+~(?<f>\S+))?(?:\s+біля\s+(?<place>.+?)(?:\s+(?<km>\d+)\s*км)?)?(?:\s*(?<op>>=|<=|=|>|<|≥|≤)\s*(?<n>\d+))?$",
+        RegexOptions.IgnoreCase);
+
+    static readonly Regex PlaneRe = new(
+        @"^(?:(?<neg>нема|немає)\s+)?літак\w*(?:\s+(?<type>(?!біля|фаза)[^\s<>=]+))?(?:\s+біля\s+(?<place>.+?)(?:\s+(?<km>\d+)\s*км)?)?(?:\s+фаза\s+(?<ph>.+?))?(?:\s*(?<op>>=|<=|=|>|<)\s*(?<n>\d+))?$",
         RegexOptions.IgnoreCase);
 
     static ThreatKind? KindOf(string w) => w.ToLowerInvariant() switch
@@ -287,6 +299,29 @@ public static class Polygon
                 (on ? $"загроза є{(from is null ? "" : $" (з {from})")}" : "загрози нема") + $" · діє в: {(all.Count == 0 ? "—" : string.Join(", ", all))}");
         }
 
+        // ── літаки-носії ──
+        if (PlaneRe.Match(e) is { Success: true } pm)
+        {
+            var gs = AirFleet.Active.Where(g => !pm.Groups["type"].Success || g.Type.Contains(pm.Groups["type"].Value, StringComparison.OrdinalIgnoreCase)).ToList();
+            string pWhere = "";
+            if (pm.Groups["place"].Success)
+            {
+                var name = pm.Groups["place"].Value.Trim();
+                var pl = AirFleet.FindPlace(name) ?? (ThreatGeo.Resolve(name) is { } r ? (r.name, r.lat, r.lon) : null);
+                if (pl is not { } pp) return (false, e, Bad($"не знаю місця «{name}»"));
+                double km = pm.Groups["km"].Success ? double.Parse(pm.Groups["km"].Value, CultureInfo.InvariantCulture) : 150;
+                gs = gs.Where(g => g.PosAt_(run.Now) is { } q && ThreatGeo.Km(q, (pp.lat, pp.lon)) <= km).ToList();
+                pWhere = $" біля {pp.name} ≤{km:0} км";
+            }
+            if (pm.Groups["ph"].Success) gs = gs.Where(g => AirFleet.PhaseText(g).Contains(pm.Groups["ph"].Value.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            int got = gs.Sum(g => Math.Max(1, g.N));
+            string pOp = pm.Groups["op"].Success ? pm.Groups["op"].Value : pm.Groups["neg"].Success ? "=" : ">=";
+            int want = pm.Groups["n"].Success ? int.Parse(pm.Groups["n"].Value) : pm.Groups["neg"].Success ? 0 : 1;
+            var all = AirFleet.Active.Select(g => AirFleet.Line(g, run.Now)).ToList();
+            return (Cmp(got, pOp, want), $"літаків {(pm.Groups["type"].Success ? pm.Groups["type"].Value : "")}{pWhere}{(pm.Groups["ph"].Success ? " фаза " + pm.Groups["ph"].Value : "")} {pOp} {want}",
+                $"{got}: {(all.Count == 0 ? "нема груп" : string.Join("; ", all))}");
+        }
+
         // ── мітки на карті ──
         if (CountRe.Match(e) is not { Success: true } cm) return (false, e, Bad("не розумію перевірку"));
         var kw = cm.Groups["kind"].Value;
@@ -337,6 +372,7 @@ public static class Polygon
         }
         var ball = Regex.Matches(BallisticAlert.Json(run.Now), "\"o\":\"([^\"]+)\"").Select(x => OblastGeo.Short(x.Groups[1].Value)).ToList();
         if (ball.Count > 0) sb.AppendLine($"{pad}☄ загроза балістики: {string.Join(", ", ball)}");
+        foreach (var g in AirFleet.Active) sb.AppendLine($"{pad}{AirFleet.Line(g, run.Now)}");
         return sb.ToString().TrimEnd();
     }
 

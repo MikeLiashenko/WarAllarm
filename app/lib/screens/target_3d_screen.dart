@@ -115,7 +115,7 @@ class _Target3DScreenState extends State<Target3DScreen> {
   }
 
   MapTarget? _find(MapDataController d) {
-    for (final list in [d.targets, d.launches, d.aviation]) {
+    for (final list in [d.targets, d.launches, d.aviation, d.planes]) {
       for (final t in list) {
         if (t.id == widget.targetId) return t;
       }

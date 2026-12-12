@@ -350,6 +350,14 @@ class _NowScreenState extends State<NowScreen> {
               'Будь ближче до укриття. Каналів: ${z.sources}'
               '${z.seenMs > 0 ? ', оновлено ${_hhmm(DateTime.fromMillisecondsSinceEpoch(z.seenMs))}' : ''}.',
         ),
+      // ✈ Стратегічна авіація (Ту-22М3 / Ту-95МС / Ту-160): носії ракет — до пусків, по всій країні.
+      for (final p in data.planeNotes)
+        Notice(
+          color: const Color(0xFFA3E635),
+          emoji: '✈',
+          title: p.title,
+          body: '${p.body}${p.weapon.isNotEmpty ? '\nНосії ${p.weapon} — можливі пуски ракет, слідкуйте за тривогою.' : ''}',
+        ),
       // 🛫 МіГ-31К у повітрі — ракетна небезпека по всій країні.
       if (data.mig31Up)
         Notice(
