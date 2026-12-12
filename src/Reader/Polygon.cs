@@ -17,6 +17,7 @@ using System.Text.RegularExpressions;
 //   ? Ракета <= 8                    ← перевірка одразу після цього поста
 //   ? 02:30 нема Ракета              ← перевірка о 02:30 (трекер тікає щохвилини до цього часу)
 //   // коментар
+//   \? рядок поста, що починається з «?», «//», «===» — з «\» спереду
 //
 // Перевірки карти (мітки, що видно: не збиті, не «лише пуск», не накриті обласною):
 //   ? Шахед = 3 · ? Ракета >= 1 · ? всього <= 10 · ? є Балістика біля Київ · ? нема КАБ біля Харків 30 км
@@ -24,7 +25,7 @@ using System.Text.RegularExpressions;
 //   ? швидкість Ракета >= 3000       ← кожна така мітка (км/г, як на карті)
 // Загроза балістики по областях:   ? загроза балістики Київ   · ? нема загрози балістики Харків
 // Розбір останнього поста:
-//   ? вердикт Confirmed              ← вердикт хабу (Noise News AllClear Ballistic Pending Confirmed Unplaced Status)
+//   ? вердикт Confirmed / не Confirmed ← вердикт хабу (Noise News AllClear Ballistic Pending Confirmed Unplaced Status)
 //   ? пуск / ? не пуск               ← детектор пусків (сирена «ПУСКИ …»)
 //   ? заголовок ОЧІКУЮТЬСЯ ПУСКИ     ← заголовок посту про пуск містить
 //   ? хвиля 8 / ? хвиля -            ← розмір хвилі ракет із поста
@@ -96,7 +97,7 @@ public static class Polygon
                     c.Steps.Add(new Check(when, cm.Groups[2].Value, i + 1, lastPost));
                     continue;
                 }
-                if (ch is not null) buf.Add(raw);
+                if (ch is not null) buf.Add(l.StartsWith('\\') ? raw.Remove(raw.IndexOf('\\'), 1) : raw); // «\?…» — текст поста, не перевірка
                 else if (l.Length > 0) Console.WriteLine($"⚠ {Path.GetFileName(file)}:{i + 1}: рядок поза постом — пропущено: {l}");
             }
             Flush();
@@ -241,11 +242,12 @@ public static class Polygon
         string Bad(string why) => $"⚠ {why}";
 
         // ── розбір останнього поста ──
-        if (Regex.Match(e, @"^вердикт\s+(\w+)$", RegexOptions.IgnoreCase) is { Success: true } vm)
+        if (Regex.Match(e, @"^вердикт\s+(не\s+)?(\w+)$", RegexOptions.IgnoreCase) is { Success: true } vm)
         {
             var act = run.LastHub?.Verdict.ToString() ?? "(пост не йшов у хаб)";
             var note = run.LastHub is { } h ? (h.Verdict == HubVerdict.Confirmed ? string.Join("; ", h.Confirmed.Select(x => $"{x.Ev.Kind} {x.Place}×{x.Ev.Count}")) : h.Note) : "";
-            return (act.Equals(vm.Groups[1].Value, StringComparison.OrdinalIgnoreCase), vm.Groups[1].Value, $"{act} {note}".Trim());
+            bool not = vm.Groups[1].Success, same = act.Equals(vm.Groups[2].Value, StringComparison.OrdinalIgnoreCase);
+            return (same != not, (not ? "не " : "") + vm.Groups[2].Value, $"{act} {note}".Trim());
         }
         if (Regex.IsMatch(e, @"^(не\s+)?пуск$", RegexOptions.IgnoreCase))
         {
