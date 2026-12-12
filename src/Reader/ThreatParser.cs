@@ -111,6 +111,9 @@ public static class ThreatParser
 
     public static List<ThreatEvent> Parse(string post, string? defaultOblast = null)
     {
+        // «через Київське водосховище у напрямку Макарова» (12.12 10:58) — це не Київський район Харкова:
+        // водойма — лише орієнтир, ціль — наступне місто.
+        post = Regex.Replace(post, @"(?<!\p{L})(?:через\s+|над\s+|повз\s+)?(?:київськ|киевск)\p{L}*\s+(?:водосховищ|водохранилищ|мор)\p{L}*", "водосховище", RegexOptions.IgnoreCase);
         post = TwoOblasts.Replace(post, m => $"{m.Groups[1].Value} області {(m.Groups[2].Value == "," ? "та" : m.Groups[2].Value)} {m.Groups[3].Value} області");
         var events = new List<ThreatEvent>();
         string? oblast = defaultOblast; // текущий контекст области (из заголовка "Xщина:")
@@ -334,7 +337,7 @@ public static class ThreatParser
         if (city != null && Regex.IsMatch(city, @"^(?:україн(?!к)|украин(?!к)|росі|росси|рф|білорус|беларус|європ|европ)\p{L}*\W*$", RegexOptions.IgnoreCase))
             city = null;
         // «в напрямку Черкаської області (та Вінницької області)» — область, а не село Черкаське.
-        if (city != null && Regex.Match(city, @"^(.+?\s+(?:обл\.?|област\p{L}*))(?:\s+(?:та|і|й|и)\s+.+)?$", RegexOptions.IgnoreCase) is { Success: true } ao
+        if (city != null && Regex.Match(city, @"^(.+?\s+(?:обл\.?|област\p{L}*))(?:\s+(?:та|і|й|и)\s+.+|[.,;!].*)?$", RegexOptions.IgnoreCase) is { Success: true } ao
             && Geo.Canonical(ao.Groups[1].Value) is not null)
             city = ao.Groups[1].Value; // «Черкаської області» — далі впізнається як область
         // «на Черкащину західним курсом», «на Миколаївщину курсом» — лише область.

@@ -192,8 +192,14 @@ public static class Slang
     // Пост ПОЧИНАЄТЬСЯ із загрози: «🟣 Загроза балістики з Брянська. ⏎ Імовірний пуск … або робота
     // ворожої ППО» — це попередження, хоч далі й є слово «пуск».
     static readonly Regex BallThreatHead = new(@"^\W*(?:загроз\w*|угроз\w*)\s+(?:\w+\s+)?(?:балісти|баллист|швидкісн|скоростн|іскандер|искандер|застосув\w*\s+(?:балісти|швидкісн|високошвидкісн))", O);
+    // «загрози балістики наразі немає» (12.12 10:24 @kyiv_airdef посеред загрози Х-22) — заперечення, а не загроза:
+    // бот писав «☄ Загроза балістики Київщина».
+    public static readonly Regex NoThreat = new(
+        @"(?:загроз|угроз)\p{L}*\s+(?:\p{L}+\s+){0,3}?(?:нема|немає|відсутн|нет(?!\p{L})|отсутств)|(?<!\p{L})(?:нема|немає|нет)\s+(?:\p{L}+\s+){0,1}?(?:загроз|угроз)|без\s+загроз\p{L}*\s+(?:\p{L}+\s+)?(?:балісти|баллист)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public static bool BallisticThreat(string? text) =>
-        text is { Length: > 0 } && (BallThreatOfLaunch.IsMatch(text) || BallThreatHead.IsMatch(text.TrimStart())
+        text is { Length: > 0 } && !NoThreat.IsMatch(text) && (BallThreatOfLaunch.IsMatch(text) || BallThreatHead.IsMatch(text.TrimStart())
                                     || (BallThreatWord.IsMatch(text) && !BallLaunched.IsMatch(text)));
 
     /// Пост про балістику («балістика», «Іскандер», «швидкісна ціль», «КН-23»).
@@ -289,7 +295,8 @@ public static class Slang
     public static string? PlaneName(string text)
     {
         if (Mig.IsMatch(text)) return "МіГ-31К";
-        if (Strategic.Match(text) is { Success: true } s) return "Ту-" + s.Groups[1].Value;
+        // «Ту-22М3», а не «Ту-22» (12.12: «ЗЛІТ Ту-22»).
+        if (Strategic.Match(text) is { Success: true } s) return "Ту-" + s.Groups[1].Value + (s.Groups[1].Value == "22" ? "М3" : "");
         return Tactical.Match(text) is { Success: true } t ? "Су-" + t.Groups[1].Value : null;
     }
 
@@ -318,14 +325,20 @@ public static class Slang
         low = StripCraft(low);
         int best = 0;
         // «вже близько 10 ранку ракети можуть зайти» (1.12 06:31) — година, а не кількість.
-        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:(?!ранку|вечора|ночі|хвилин|годин|км)[\p{L}'ʼ\-]+\s+){0,1}(?:ракет|кр(?!\p{L}))"))
+        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:(?!ранку|вечора|ночі|хвилин|годин|км)[\p{L}'ʼ\-]+\s+){0,2}(?:ракет|кр(?!\p{L}))"))
             if (int.TryParse(m.Groups[1].Value, out var n) && n is > 1 and <= 200 && n > best) best = n;
         return best > 0 ? best : null;
     }
     /// Прибрати назви техніки: «Ту-160», «зТу-160» (1.12 08:54 — без пробілу стало «хвиля 160»), «Х-101», «Су-34», «МіГ-31К».
     public static string StripCraft(string low) =>
         Regex.Replace(low, @"(?:ту|tu)[-\s]?(?:95|160|22|142)\p{L}*|(?<![\p{L}\d])(?:су|su|м[іи]г|mig|х|x|kh|кх|с|s|ан|іл|ил|іскандер|искандер)[-\s]?\d{1,3}\p{L}*", " ");
-    static readonly Regex Expect = new(@"(?:у\s+разі|в\s+случае|на\s+випадок)\s+(?:\p{L}+\s+)?пуск\w*|очіку\w*\s+(?:на\s+)?(?:\p{L}+\s+)?пуск\w*|ожида\w*\s+(?:\p{L}+\s+)?пуск\w*|до\s+пуску|можлив\w*\s+пуск\w*", O);
+    static readonly Regex Expect = new(@"(?:у\s+разі|в\s+случае|на\s+випадок)\s+(?:\p{L}+\s+)?пуск\w*|очіку\w*\s+(?:на\s+)?(?:\p{L}+\s+)?пуск\w*|ожида\w*\s+(?:\p{L}+\s+)?пуск\w*|до\s+пуску|можлив\w*\s+пуск\w*"
+        // 12.12: «Загроза пусків ракет Х-22 найближчим часом», «Висока вірогідність пусків», «Ту-22М3 на пускових рубежах»,
+        // «очікуємо до 8х ракет Х-32» — ракети ще не летять, а бот писав «УВАГА — ПУСК ~8 РАКЕТ».
+        + @"|(?:загроз|угроз)\w*\s+(?:\p{L}+\s+)?пуск\w*|(?:вірогідн|ймовірн|імовірн|вероятн)\w*\s+(?:\p{L}+\s+)?пуск\w*|пусков\w*\s+рубеж\w*|рубеж\w*\s+пуск\w*"
+        + @"|(?:очіку|ожида)\w*\s+(?:до\s+|близько\s+|около\s+)?\d+\s*х?\s+(?:\p{L}+\s+){0,2}?ракет", O);
+    /// Х-22/32 з Ту-22М3: від пуску до цілі 5–10 хв (12.12: «до пуску ще є час», «до підльоту ракет буде час»).
+    static readonly Regex Kh22 = new(@"(?<![\p{L}\d])(?:х|x|kh)[-\s]?(?:22|32)(?!\d)|(?<!\p{L})(?:ту|tu)[-\s]?22", O);
     static readonly Regex DroneLaunch = new(@"шахед|шахід|бпла|дрон|геран|мопед|балалайк", O);
 
     /// Заголовок і пояснення для поста про пуск / зліт: щоб не було «ПУСКИ РАКЕТ/КАБ»,
@@ -336,11 +349,19 @@ public static class Slang
         // «У разі пусків крилатих ракет…», «Очікуємо на пуски Х-101 з 10:00» — пусків ще НЕМА (11.12 06:11 і 08:22:
         // зліт Ту-160 і очікування пішли як «ПУСК ~5 РАКЕТ» / «ПУСКИ РАКЕТ»).
         bool expected = Expect.IsMatch(low);
-        bool launchWord = Regex.IsMatch(Expect.Replace(low, " "), @"пуск|запуск");
+        bool launchWord = Regex.IsMatch(Expect.Replace(low, " "), @"пуск(?!ов(?:их|ых|і|ые|ий|ый|ого|ому|им|ым)(?!\p{L}))|запуск");
         if (KinzhalWord.IsMatch(low) && launchWord)
             return ("ПУСК «КИНЖАЛА»", ThreatKind.Ballistic, "☄ До цілі лічені хвилини — негайно в укриття.");
         if (Mig.IsMatch(low) || KinzhalWord.IsMatch(low))
             return ("ЗЛІТ МіГ-31К", ThreatKind.Ballistic, "🛫 Носій «Кинжалів». Ракетна небезпека по всій Україні, поки він у повітрі — будьте в укритті.");
+        bool kh22 = Kh22.IsMatch(low) && !DroneLaunch.IsMatch(low);
+        // Ту-22М3 на рубежах / «загроза пусків Х-22»: ракети ще не летять, але від пуску до цілі — 5–10 хв.
+        if (kh22 && !launchWord && (expected || Strategic.IsMatch(low) || RocketWord.IsMatch(low)))
+            return Regex.IsMatch(low, @"зл[іе]т|взл[её]т|вил[ье]т|вылет") && !Regex.IsMatch(low, @"рубеж|найближч|ближайш|вірогідн|ймовірн|вероятн")
+                ? ($"ЗЛІТ {PlaneName(low) ?? "Ту-22М3"}", ThreatKind.Missile, "🛫 Ту-22М3 — носії Х-22/32. До пускових рубежів ще час, але від пуску до цілі лише 5–10 хв — стежте за картою.")
+                : ("ОЧІКУЮТЬСЯ ПУСКИ Х-22/32", ThreatKind.Missile, "⚠️ Пусків ще нема, але Х-22/32 долітають за 5–10 хв — будьте ближче до укриття.");
+        if (kh22 && launchWord && !KabWord.IsMatch(low))
+            return (count is { } k ? $"ПУСК ~{k} Х-22/32" : "ПУСКИ Х-22/32", ThreatKind.Missile, "☄ Надзвукові ракети: до цілі 5–10 хв — негайно в укриття.");
         if (expected && !launchWord && RocketWord.IsMatch(low) && !DroneLaunch.IsMatch(low) && !Regex.IsMatch(low, @"зл[іе]т|взл[её]т|вил[ье]т|вылет|в\s+повітр|в\s+воздух"))
             return ("ОЧІКУЮТЬСЯ ПУСКИ РАКЕТ", ThreatKind.Missile, "🛫 Пусків ще нема. Стежте за картою — до підльоту ракет буде час.");
         if (Strategic.IsMatch(low) && !launchWord)

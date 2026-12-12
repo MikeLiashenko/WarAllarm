@@ -121,6 +121,9 @@ public static class KyivMonitor
             @"відбій|чисто|чиста|чисте|не фіксу|без фіксац|немає загроз|неактивн|нічого не лет|повертаємось до");
         if (strongClear && !ballistic)
             return new(KhSignal.Clear, ThreatKind.AllClear, Array.Empty<string>(), KhTier.Unknown, null, text);
+        // «загрози балістики наразі немає» (12.12 10:24, посеред загрози Х-22) — не балістика й не відбій усього.
+        if (Slang.NoThreat.IsMatch(low) && !hide)
+            return new(KhSignal.News, ThreatKind.Unknown, Array.Empty<string>(), KhTier.Unknown, null, text);
         // Відбій саме по ракетах / балістиці, ракета зникла: «По ракетній загрозі відбій», «Більше не летить»,
         // «Ракета зникла», «припинила існування» (6.12 14:56–15:07 — ставили нову ракету над Києвом).
         if (RocketGone.IsMatch(low) && !hide && !Regex.IsMatch(low, @"але|проте|однак|ще\s+(?:одн|\d)|нов\p{L}*\s+(?:ракет|пуск)"))
