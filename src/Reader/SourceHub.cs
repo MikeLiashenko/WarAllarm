@@ -1184,6 +1184,9 @@ public sealed class SourceHub
                 if (g is not { } gp)
                 {
                     st.Unplaced++; missed.Add(phrase ?? ev.Toward ?? "?");
+                    // «Ракета в Чернігівську» (@monikppy, 12.12 10:54): місця не знайшли, але тип названо — наступне «На Наливайківку»
+                    // цього каналу — про ракету, а не про реактивний із зведення 10:52 (на карті вийшов «Реактивний шахед»).
+                    if (ev.Kind is ThreatKind.Missile or ThreatKind.Drone) RememberKind(src.User, ev.Kind, ev.Extra, at);
                     if (ev.Kind is ThreatKind.Drone or ThreatKind.Target) CountForList(ev.Oblast, ev.Count);
                     continue;
                 }

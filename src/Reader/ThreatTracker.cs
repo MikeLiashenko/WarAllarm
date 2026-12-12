@@ -133,6 +133,11 @@ public sealed class ThreatTracker
         if (e.Kind == ThreatKind.Missile && (GuessedAmmo(e.Extra) || FitAmmo(e.Kind, e.Extra) is null)
             && !Regex.IsMatch(low, @"калібр|калибр|х-?101|х-?555|х-?59|х-?69|бандерол|балісти|баллист|іскандер|искандер|кинджал|кинжал|циркон"))
             lock (_gate) if (Kh22Context(now) is { } kam) e = e with { Extra = kam };
+        // «Вишгород та Макарів/Наливайківка, реагуємо!» (@nebo_raketa, 12.12 10:58) без типу посеред атаки Х-22 — це вона, а не «ціль» 250 км/г.
+        if (e.Kind == ThreatKind.Target && !Regex.IsMatch(low, ThreatParser.DroneRe + @"|реактив|ударн|каб|балісти|баллист"))
+            lock (_gate)
+                if (Kh22Context(now) is { } kam2 && _active.Values.Any(c => Kh22Any(c) && now - c.LastUpdate <= TimeSpan.FromMinutes(4)))
+                    e = e with { Kind = ThreatKind.Missile, Extra = kam2 };
 
         // Отбой по городу — гасим все цели этой зоны (это делает Program через Sweep/clear).
         if (e.Signal is KhSignal.AlarmOff)
@@ -307,12 +312,15 @@ public sealed class ThreatTracker
             // на карті було 23 ракети замість ~8. Тип без назви + поруч (≤300 км, ≤4 хв) летить Х-22/32 → це вона.
             // Після «чисто» мітки Х-22 вже нема, а «Ракета на Чернігівщину з Брянщини» за 2 хв — друга хвиля тих самих Х-22.
             bool kh22Recent = now - _kh22At <= TimeSpan.FromMinutes(15);
-            if (ev.Kind is ThreatKind.Missile or ThreatKind.Target && (ev.Kind == ThreatKind.Target || GuessedAmmo(ev.Extra))
+            // «страхолісся», «на бородянку» (@kyiv_airdef), «На Наливайківку» з типом із контексту каналу (@monikppy) — ті самі Х-22,
+            // що летять ~1 км/с: мітка на карті відстає, тож радіус росте з часом від її оновлення (12.12 10:57: «Ціль» за 153 км).
+            if (ev.Kind is ThreatKind.Missile or ThreatKind.Target or ThreatKind.Drone && (ev.Kind != ThreatKind.Missile || GuessedAmmo(ev.Extra))
                 && !Regex.IsMatch(ev.Raw, ThreatParser.DroneRe + @"|реактив|ударн|розвід|fpv|фпв|каб|авіабомб|балісти|баллист|іскандер|искандер|кинджал|кинжал|циркон|калібр|калибр|х-?101|х-?555|х-?59|х-?69|бандерол", RegexOptions.IgnoreCase)
                 && (ev.Kind == ThreatKind.Missile || Regex.IsMatch(ev.Raw, @"🚀|ракет|швидкісн", RegexOptions.IgnoreCase) || ev.Raw.Trim().Length <= 40)
                 && !_active.Values.Any(c => CruiseTrack(c) && c.Zone == "UA" && NamedCruise.IsMatch(c.Ammo ?? "") && now - c.LastUpdate <= TimeSpan.FromMinutes(10))
-                && (_active.Values.Where(c => Kh22Track(c) && now - c.LastUpdate <= TimeSpan.FromMinutes(4)
-                                             && (c.DrawPos(now) ?? c.Pos) is { } kp && ThreatGeo.Km(kp, pos) <= (ev.Kind == ThreatKind.Target ? 150 : 300))
+                && (_active.Values.Where(c => Kh22Any(c) && now - c.LastUpdate <= TimeSpan.FromMinutes(4)
+                                             && (c.DrawPos(now) ?? c.Pos) is { } kp && ThreatGeo.Km(kp, pos) <= (ev.Kind == ThreatKind.Missile ? 300
+                                                 : Math.Min(300, 150 + 60 * (now - c.LastUpdate).TotalMinutes)))
                                  .MaxBy(c => c.LastUpdate)?.Ammo ?? (kh22Recent && ev.Kind == ThreatKind.Missile ? Kh22Context(now) : null)) is { } khAmmo)
                 ev = ev with { Kind = ThreatKind.Missile, Extra = khAmmo };
             if (ev.Kind == ThreatKind.Missile && Kh22Ammo.IsMatch(ev.Extra ?? ""))
@@ -1447,6 +1455,8 @@ public sealed class ThreatTracker
     static readonly Regex Kh22Ammo = new(@"(?<![\p{L}\d])[хx]-?(?:22|32)(?!\d)", RegexOptions.IgnoreCase);
     static readonly Regex NamedCruise = new(@"х-?101|х-?555|калібр|калибр|х-?59|х-?69|бандерол", RegexOptions.IgnoreCase);
     static bool Kh22Track(Threat t) => t.Kind == ThreatKind.Missile && t.Zone == "UA" && !t.Down && t.Pos is not null && Kh22Ammo.IsMatch(t.Ammo ?? "");
+    /// Х-22/32 будь-якої зони (і з київського монітора): для «це та сама ракета» і підрахунку.
+    static bool Kh22Any(Threat t) => t.Kind == ThreatKind.Missile && !t.Down && t.Pos is not null && Kh22Ammo.IsMatch(t.Ammo ?? "");
     static bool CruiseTrack(Threat t) => t.Kind == ThreatKind.Missile && !t.Launch && !t.Down && !t.Covered && t.Pos is not null && !IsHyper(t.Ammo)
                                          && !(t.Ammo ?? "").Contains("РСЗВ", StringComparison.Ordinal);
 
@@ -1455,7 +1465,21 @@ public sealed class ThreatTracker
         ReconcileCore(listCaps);
         // Лише коли розмір хвилі назвали в постах про пуски: інакше дві незалежні групи (Град під Ізюмом і Х-101
         // на Сумщині) стискались би в одну.
-        if (_waveN <= 0 || _now - _waveAt > TimeSpan.FromHours(4)) return;
+        if (_waveN <= 0 || _now - _waveAt > TimeSpan.FromHours(4))
+        {
+            // Х-22/32 без названого розміру хвилі (12.12 10:59): група «4х🚀→Київ/область» і точні «Бородянка ×2», «Чернігів» —
+            // це ті самі 4 ракети, а не 7. Залп Х-22 — один коридор за лічені хвилини: більше, ніж найбільша названа група, не ставимо.
+            var kh = _active.Values.Where(t => Kh22Any(t) && !t.Launch && !t.Covered && _now - t.LastUpdate <= TimeSpan.FromMinutes(4)).ToList();
+            if (kh.Count < 2) return;
+            int kcap = kh.Max(t => t.Count);
+            for (int over = kh.Sum(t => t.Amount) - kcap; over > 0; over--)
+            {
+                var most = kh.Where(t => t.Amount > 1).MaxBy(t => t.Amount);
+                if (most is null) break;
+                most.Trim++;
+            }
+            return;
+        }
         // Х-22/32 теж: «Пуск 8 ракет Х-22» — на карті не більше 8 (12.12: 23).
         var cruise = _active.Values.Where(t => CruiseTrack(t) || Kh22Track(t) && !t.Launch && !t.Covered).ToList();
         if (cruise.Count < 2) return;
@@ -1675,7 +1699,7 @@ public sealed class ThreatTracker
     public int ClearFastMissiles(DateTime now)
     {
         lock (_gate) { if (now - _kh22At > TimeSpan.FromMinutes(15)) return 0; _fastClearAt = now; }
-        return SweepWhere(t => Kh22Track(t) && now - t.LastUpdate > TimeSpan.FromSeconds(20)).Count;
+        return SweepWhere(t => Kh22Any(t) && now - t.LastUpdate > TimeSpan.FromSeconds(20)).Count; // і мітки київського монітора
     }
 
     // «Чисто по балістиці / по швидкісних» — уся балістика (і кола пусків) знімається одразу.
