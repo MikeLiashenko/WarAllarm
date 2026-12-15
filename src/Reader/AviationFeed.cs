@@ -138,7 +138,9 @@ public static class AviationFeed
     /// Чи може сюди взагалі долетіти КАБ: літак скидає над РФ / окупованою, плюс ~65 км польоту.
     /// Точки AirBase стоять у глибині, тому запас 200 км; Київщина (≥280 км) — ні.
     public static bool KabPlausible(double lat, double lon) =>
-        AirBase.Values.Any(b => ThreatGeo.Km((b.lat, b.lon), (lat, lon)) <= 200);
+        AirBase.Values.Any(b => ThreatGeo.Km((b.lat, b.lon), (lat, lon)) <= 200)
+        // Су-34 скидають КАБи (УМПБ-5) з акваторії Чорного моря на узбережжя Одещини (14.12 20:13: Затока, Чорноморськ).
+        || ThreatGeo.Km((45.60, 31.30), (lat, lon)) <= 150;
 
     static (string where, double lat, double lon)? Point(AviationZone z) =>
         z.Side is { } s && AirBase.TryGetValue(z.Canon + ":" + s, out var ps) ? ps

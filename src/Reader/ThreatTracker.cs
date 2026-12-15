@@ -1155,7 +1155,7 @@ public sealed class ThreatTracker
         }
     }
 
-    static readonly Regex CruiseWord = new(@"крилат|крылат|(?<!\p{L})кр(?!\p{L})|х-?\s?\d{2,3}|калібр|калибр|бандерол|(?<!\p{L})x-?\d{2,3}", RegexOptions.IgnoreCase);
+    static readonly Regex CruiseWord = new(@"крилат|крылат|(?<!\p{L})кр(?!\p{L})(?!\.?\s*р[іио]г)|х-?\s?\d{2,3}|калібр|калибр|бандерол|філін|филин|(?<!\p{L})x-?\d{2,3}", RegexOptions.IgnoreCase);
 
     /// Тип ракети не названо — лише «ракета» чи «крилата» з контексту каналу (не Циркон / Бандероль / Х-101).
     static bool GuessedAmmo(string? a) => a is null || a.Length == 0 || Regex.IsMatch(a, @"^(?:крилат\p{L}*|ракет\p{L}*|ціль|обережно|уважно|увага)$", RegexOptions.IgnoreCase);

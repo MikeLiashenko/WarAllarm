@@ -96,7 +96,7 @@ public static class KyivMonitor
     {
         if (!ballisticThreat || e.Signal != KhSignal.Threat) return e;
         var low = e.Raw.ToLowerInvariant();
-        if (Regex.IsMatch(low, @"крилат|(?<!\p{L})кр(?!\p{L})|х-?\d{2,3}|калібр|бпла|шахед|реактивн|каб|дрон")) return e;
+        if (Regex.IsMatch(low, @"крилат|(?<!\p{L})кр(?!\p{L})(?!\.?\s*р[іио]г)|х-?\d{2,3}|калібр|бпла|шахед|реактивн|каб|дрон")) return e;
         if (e.Kind is ThreatKind.Missile or ThreatKind.Target)
             return e with { Kind = ThreatKind.Ballistic, Extra = "балістика", Tier = e.Places.Count == 0 ? KhTier.CityWide : e.Tier };
         return e;

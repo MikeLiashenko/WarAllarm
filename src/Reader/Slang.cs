@@ -104,7 +104,9 @@ public static class Slang
             // (30.11 11:02: дві бандеролі на Чугуїв ставали шахедами). Наступний заголовок («✈️Сумщина:») — знову дрони.
             if (ArrowHead.Match(l) is { Success: true } ah)
                 arrowWhat = ah.Groups["what"].Value is var hw && Regex.IsMatch(hw, "бандерол", O) ? "бандероль"
-                    : Regex.IsMatch(hw, @"(?<!\p{L})каб", O) ? "КАБ" : Regex.IsMatch(hw, "ракет|крилат|калібр|х-?\\d", O) ? "ракета" : "БпЛА";
+                    : Regex.IsMatch(hw, @"(?<!\p{L})каб", O) ? "КАБ"
+                    // «🚀Кіровоградщина (КР): ⏎ →Устинівка/Бобринець» (14.12 12:19, @radar_top_ua) — крилаті ракети (Філіни), а не шахеди.
+                    : Regex.IsMatch(hw, "ракет|крилат|калібр|філін|х-?\\d|(?-i:(?<!\\p{L})КР(?!\\p{L}))", O) || hw.Length == 0 && l.Contains("🚀") ? "ракета" : "БпЛА";
             if (Chain.Match(l) is { Success: true } ch)
                 l = $"{Regex.Replace(ch.Groups["what"].Value.Trim(), B + @"шах\w*" + E, "шахед", O)} на {ch.Groups["to"].Value}";
             else if (WeaponArrow.Match(l) is { Success: true } wa) l = $"{wa.Groups["what"].Value.Trim()} на {wa.Groups["to"].Value.Trim()}";

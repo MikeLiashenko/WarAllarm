@@ -138,7 +138,7 @@ public static class AirFleet
     static readonly Regex StrongPosBefore = new(@"(?:^|[\s(])(?:над|в межах|у межах|в пределах|в районі|у районі|в районе|біля|южнее|севернее|западнее|восточнее|південніше|північніше|західніше|східніше|на межі|на границе|підлітають до|підлітає до|подлетают к|залітають|залітає|залетают|заходят|заходять|увійшли|увійшов|вошли|перебува\w*|находятся|кола|круги|над акваторі\w*|в акваторі\w*|у акваторі\w*)(?:\s+\S+){0,4}\s*$", RegexOptions.IgnoreCase);
 
     // Новини / огляди, а не політ.
-    static readonly Regex NewsRe = new(@"жодної інформації|інформації\s+(?:\S+\s+){0,4}нема|не маю|не фіксуємо|не відмічаємо|без інформації|знищ|уражен|ураж|атак\w*\s+на\s+аеродром|знімк|супутник|fire point|оцінка діяльності|в готовності|сумарний залп|генеральн\w+ штаб|генштаб|вибух\w*\s+на\s+аеродром|збит\w*\s+(?:су|ту|міг)|втрат|минул\w+ доб|за добу", RegexOptions.IgnoreCase);
+    static readonly Regex NewsRe = new(@"жодної інформації|інформації\s+(?:\S+\s+){0,4}нема|не маю|не фіксуємо|не відмічаємо|без інформації|знищ|уражен|ураж|атак\w*\s+на\s+аеродром|знімк|супутник|fire point|оцінка діяльності|в готовності|сумарний залп|генеральн\w+ штаб|генштаб|вибух\w*\s+на\s+аеродром|збит\w*\s+(?:су|ту|міг)|втрат|минул\w+ доб|за добу|(?<!\p{L})впал[иа]?(?!\p{L})|не\s+долетів|які\s+(?:вранці|вночі|вчора|зранку)|можлив\p{L}*\s+(?:\p{L}+\s+)?(?:виліт|вилет)|готу\p{L}*\s+(?:\p{L}+\s+)?(?:масштабн|масован|комбінован)\p{L}*\s+(?:\p{L}+\s+)?удар|можуть\s+залучити", RegexOptions.IgnoreCase);
     static readonly Regex ActiveRe = new(@"зліт|злет|виліт|вилет|в повітрі|у повітрі|в воздухе|летять|летить|летят|курс|підлітають|підлітає|залітають|над\s|в межах|у межах|в районі|у районі|повертаю|возвращ|(?<![\p{L}])сі(?:в|ли)(?![\p{L}])|приземл|переліт|передислок|пуск|заход|нарізає|прямує|кружля|рубеж|увійшли|відмічено|відмічається|перебува|продовжують|південніше|північніше|акваторі", RegexOptions.IgnoreCase);
     static readonly Regex MoreRe = new(@"(?<![\p{L}])(?:ще|ещё|еще)\s+(?!\d+\s*(?:хв|мин|год|час|км|крилат|ракет|балісти|х-))(?:\d|один|одного|одна|два|дві|двох|три|трьох|чотир|п.ять|пар|груп|борт|з\s+(?:\d|двох|трьох))|нов(?:их|і)\s+борт|друг(?:а|ої)\s+груп", RegexOptions.IgnoreCase);
     static readonly Regex LandedRe = new(@"(?<![\p{L}])(?:сіл[иа]|сів|сели|сел)(?![\p{L}])|приземл|повернул(?:ися|ись|ись)|на аеродромах базування", RegexOptions.IgnoreCase);
@@ -155,6 +155,7 @@ public static class AirFleet
         return LaunchedRe.Matches(t).Any(m => Near(m, NotLaunchRe)) || LaunchNowRe.Matches(t).Any(m => Near(m, NotLaunchNowRe));
     }
     static readonly Regex NotLaunchRe = new(@"загроз|в разі|у разі|якщо|в случае|можлив\w*\s+пуск|очіку\w*\s+(?:\S+\s+){0,2}пуск|слідкуємо за можлив", RegexOptions.IgnoreCase);
+    static readonly Regex TransferGuess = new(@"скоріш\p{L}*\s+за\s+все|скорее\s+всего|не\s+виключ|не\s+исключ|хоча\s+варіант|варіант\p{L}*\s+із\s+пуск", RegexOptions.IgnoreCase);
     static readonly Regex TransferRe = new(@"переліт|передислок|перебаз|перелетіл|перелетел|спорядж", RegexOptions.IgnoreCase);
     static readonly Regex LinesRe = new(@"на пускових(?!\s+буд)|в районі (?:потенційних )?пускових|у районі (?:потенційних )?пускових|увійшли|заходят на пуск|заходять на пуск|перебувають в районі|на рубежах|в районе пусков", RegexOptions.IgnoreCase);
     static readonly Regex LinesWordRe = new(@"пускові|пускових|рубеж|рубіж", RegexOptions.IgnoreCase);
@@ -279,7 +280,17 @@ public static class AirFleet
             if (tac.Count > 0 && Hits(t).Any(h => h.Kind == PlaceKind.Sea))
             {
                 var names = tac.Select(m => m.Groups["s"].Success ? "Су-34/35" : $"{(m.Groups["t"].Value.ToLowerInvariant() == "су" ? "Су" : "МіГ")}-{m.Groups["m"].Value}").Distinct().ToList();
-                return Apply(t, src, now, string.Join("/", names), false, CountNear(t, tac[0].Index));
+                // Ті самі борти від різних каналів: «2 борти Су-34 над Кримом», «1х Су-35, 2х Су-34», «1x Су-34 и 2х Су-35»
+                // (14.12 19:06–19:13) — одна група, а не три («Су-34», «Су-35/Су-34», «Су-34/Су-35»).
+                bool moreTac = MoreRe.IsMatch(t);
+                var tpos = Avg(Hits(t).Where(h => h.Role == "pos"));
+                var same = moreTac ? null : _groups.Where(g => !g.Strategic && g.Phase != Phase.Landed && now - g.Seen < TimeSpan.FromMinutes(30)
+                                                          && g.Type.Split('/').Intersect(names).Any()
+                                                          && !(tpos is { } tp && g.PosAt_(now) is { } gp && ThreatGeo.Km(gp, (tp.lat, tp.lon)) > 250))
+                                                   .OrderByDescending(g => g.Seen).FirstOrDefault();
+                var tacType = string.Join("/", (same is null ? names : same.Type.Split('/').Union(names)).OrderBy(x => x, StringComparer.Ordinal));
+                if (same is not null) same.Type = tacType;
+                return Apply(t, src, now, tacType, false, CountNear(t, tac[0].Index));
             }
             return false;
         }
@@ -310,7 +321,9 @@ public static class AirFleet
         Phase? ph = LandedRe.IsMatch(t) ? Phase.Landed
             : ReturnRe.IsMatch(t) ? Phase.Return
             : Launched(t) ? Phase.Launched
-            : TransferRe.IsMatch(t) && !LinesWordRe.IsMatch(t) ? Phase.Transfer
+            // «скоріш за все, мова йде про передислокацію, хоча варіант із пусками я б не виключав» (12.12 09:27 @PhantomChe) —
+            // здогад, а не факт: група лишається бойовою, а не роздвоюється на «летять» і «переліт».
+            : TransferRe.IsMatch(t) && !LinesWordRe.IsMatch(t) && !TransferGuess.IsMatch(t) ? Phase.Transfer
             : OnLines(t) ? Phase.Lines
             : null;
         bool more = MoreRe.IsMatch(t);
@@ -335,6 +348,11 @@ public static class AirFleet
             // Повтор старої новини («є інформація про виліт…» уже після пусків) — та сама група, не нова.
             // Переліт між аеродромами (передислокація) — окрема група: бойовий виліт до неї не чіпляємо.
             var recent = mine.Where(x => (x.Phase == Phase.Transfer) == (ph == Phase.Transfer) && (Rank(x.Phase) < 3 || now - x.Seen < TimeSpan.FromHours(1))).ToList();
+            // «Зліт 4 Ту-22М3 з Оленьї», а за 10 хв «це передислокація» про той самий зліт — та сама група, тепер перелітна.
+            if (ph is Phase.Transfer && from is not null && recent.Count == 0
+                && mine.Where(x => x.Phase == Phase.Up && x.Origin == from.Name && now - x.First < TimeSpan.FromHours(1) && (n == 0 || x.N == 0 || x.N == n))
+                       .OrderByDescending(x => x.Seen).FirstOrDefault() is { } same)
+                recent.Add(same);
             if (pos is { } pp && recent.Count(x => Rank(x.Phase) < 2) > 1)
                 g = recent.Where(x => Rank(x.Phase) < 2).OrderBy(x => x.PosAt_(now) is { } q ? ThreatGeo.Km(q, (pp.lat, pp.lon)) : 1e9).First();
             else g = recent.OrderBy(x => Rank(x.Phase) < 3 ? 0 : 1).ThenByDescending(x => x.Seen).FirstOrDefault();

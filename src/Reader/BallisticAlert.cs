@@ -32,6 +32,10 @@ public static class BallisticAlert
     static readonly object Gate = new();
     static readonly Dictionary<string, Entry> Active = new();
     static readonly Dictionary<string, (DateTime at, bool ppo, string? from)> CancelledAt = new();
+    /// Коли знято загрозу з цього району пуску (будь-де): пізній перепост агрегатора «з Бєлгорода» після відбою — не нова.
+    static readonly Dictionary<string, DateTime> SiteCancelled = new();
+    /// Коли хтось прямо написав відбій загрози з цього району пуску.
+    static readonly Dictionary<string, DateTime> SiteClearSaid = new();
     // Відбій, коли в області загроза вже не діяла: області → коли; «по всіх» (без областей) — окремо.
     static readonly Dictionary<string, DateTime> LateClear = new();
     static DateTime _allClear = DateTime.MinValue;
@@ -99,6 +103,8 @@ public static class BallisticAlert
         // а пішло «☄ Загроза балістики» в канал Києва.
         + @"|цього\s+вечора|ціє[їй]\s+ночі|вечора\s*/\s*ночі|(?:цю|сьогоднішню|наступну)\s+ніч|уночі\s+(?:можлив|ймовірн)"
         + @"|уважн\w*\s+до\s+(?:\p{L}+\s+){0,2}(?:балісти|загроз)|можлив\w*\s+(?:\p{L}+\s+)?(?:балісти\w*\s+)?загроз|ймовірн\w*\s+загроз"
+        // 15.12 20:44 «На рахунок ночі, сьогодні кота не буде, є попередження по балістиці» (@monitoring_kyiv) — про ніч, не пуск зараз.
+        + @"|рахунок\s+ноч|щодо\s+ноч|кота\s+не\s+буде|(?:упродовж|протягом|впродовж)\s+ночі\s+зберігаєт"
         + @"|этой\s+ночью|сегодня\s+ночью|этим\s+вечером|на\s+эту\s+ночь|возможн\w*\s+(?:\p{L}+\s+)?угроз", O);
 
     /// Новина постфактум, а не пуск зараз (26.11 08:59: «🗞 У Києві внаслідок російської атаки балістичними
@@ -108,7 +114,11 @@ public static class BallisticAlert
         + @"|пострадал|погиб|ранен|последстви"
         // «Дрони атакували підприємство в російському Великому Новгороді… виробництвом ракет «Іскандер-М»» (12.12 10:10) —
         // новина про завод, а бот писав «☄ Загроза балістики Волинь».
-        + @"|(?<!\p{L})(?:атакувал|атаковал)\p{L}*|виробництв|производств|підприємств|предприяти", O);
+        + @"|(?<!\p{L})(?:атакувал|атаковал)\p{L}*|виробництв|производств|підприємств|предприяти"
+        // 13.12 14:54 «рф перекинула ядерну зброю до Калінінграда… боєголовки для комплексів «Іскандер»» (@kievinform_ua1),
+        // 15.12 14:12 «Офіс доньки путіна оточили установками С-300… з урахуванням розробок балістичних ракет» (@vin_info_ppo),
+        // 15.12 22:23 «Дніпро. Також удари балістикою 🚀 Є загиблі» (@kharkov_media) — новини, а «☄ Загроза балістики» вмикалась.
+        + @"|загибл|жертв|ядерн|боєголов|боеголов|розмістил|розміщ|размести|установками|будівництв|розробк|кільц\p{L}*\s+ппо|(?<!\p{L})мзс(?!\p{L})|(?<!\p{L})удари\s+балісти|завдал\p{L}*\s+(?:\p{L}+\s+){0,2}удар", O);
 
     static readonly Regex Chatty = new(@"добр\w*\s+(?:вечір|вечора|ранку|ранок|день|дня|ніч)|добраніч|на\s+добраніч|шановн|друзі|панство|нагада\w*\s+(?:за|про)\s+збір"
         + @"|(?:^|\s)збір|донат|дякую|дякуємо|підтримк|без\s+кота|бажаю|спокійної|тихої|добрый\s+вечер|друзья|спасибо", O);
@@ -215,7 +225,7 @@ public static class BallisticAlert
     {
         lock (Gate)
         {
-            Active.Clear(); CancelledAt.Clear(); LateClear.Clear(); SourceRaised.Clear();
+            Active.Clear(); CancelledAt.Clear(); SiteCancelled.Clear(); SiteClearSaid.Clear(); LateClear.Clear(); SourceRaised.Clear();
             _allClear = DateTime.MinValue; _clearedFrom = Array.Empty<string>();
             _ppoAt = DateTime.MinValue; _ppoOblasts = Array.Empty<string>(); _lastSite = null;
         }
@@ -286,6 +296,10 @@ public static class BallisticAlert
     {
         bool flying = text is not null && Flying.IsMatch(text);
         bool renewed = flying || text is not null && Renewed.IsMatch(text);
+        // Загальнонаціональний агрегатор після відбою часто просто доганяє стрічку: 14.12 12:30 @totallzrada «🔴 Загроза
+        // балістики з Бєлгорода!» за 8 хв після офіційного відбою 12:22 знову ввімкнула тривогу на 4 області. Нову справжню
+        // загрозу за хвилину пишуть ПС / розвідка / регіональні канали — їх не глушимо.
+        bool late = SourceCatalog.Get(source) is { Tier: SourceTier.Aggregator };
         DateTime? mine = null;
         lock (Gate) { if (SourceRaised.TryGetValue(source, out var sr) && now - sr < SelfRepost) mine = sr; SourceRaised[source] = now; }
         var fresh = new List<string>();
@@ -295,10 +309,12 @@ public static class BallisticAlert
             foreach (var o in oblasts)
             {
                 if (Active.TryGetValue(o, out var e)) Active[o] = e with { Last = now, From = from ?? e.From, Low = false, FromAt = from is not null && from != e.From ? now : e.FromSince }; // знову повна
-                else if (!flying && !renewed && now - LateClearAt(o) < Quiet && !OtherSite(from)) continue; // перепост загрози, що вже згасла
+                else if (!flying && !renewed && now - LateClearAt(o) < (late ? QuietPpo : Quiet) && !OtherSite(from)) continue; // перепост загрози, що вже згасла (агрегатор доганяє стрічку довше)
                 // Інший район пуску — нова загроза, а не перепост знятої (10.12 20:23: «вороже ППО» зняло брянську, і
                 // «Загроза балістики з Таганрогу» 15 хв глушилась для Дніпропетровщини — тривога піднялась уже під вибухи).
-                else if (!flying && CancelledAt.TryGetValue(o, out var c) && !(from is not null && c.from is not null && from != c.from) && (now - c.at < Quiet || !renewed && (c.ppo && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
+                else if (late && !renewed && from is not null && SiteCancelled.TryGetValue(from, out var scx) && now - scx < QuietPpo) continue;
+                else if (!flying && !renewed && from is not null && SiteClearSaid.TryGetValue(from, out var scs) && now - scs < Quiet) continue;
+                else if (!flying && CancelledAt.TryGetValue(o, out var c) && !(from is not null && c.from is not null && from != c.from) && (now - c.at < Quiet || !renewed && ((c.ppo || late) && now - c.at < QuietPpo || mine is { } m && m < c.at))) continue; // перепост після відбою / ППО
                 else { Active[o] = new Entry(now, now, from, source); fresh.Add(o); }
             }
             if (fresh.Count > 0) _ppoOblasts = _ppoOblasts.Except(fresh).ToArray();
@@ -374,7 +390,12 @@ public static class BallisticAlert
                              .Select(kv => kv.Key).ToArray();
             var flown = gone.Where(k => Active[k].Flown).ToHashSet();
             if (gone.Length > 0) _clearedFrom = gone.Select(k => Active[k].From).OfType<string>().Distinct().ToArray();
-            foreach (var k in gone) { CancelledAt[k] = (now, enemyPpo && !flown.Contains(k), Active[k].From); Active.Remove(k); }
+            foreach (var k in gone)
+            {
+                CancelledAt[k] = (now, enemyPpo && !flown.Contains(k), Active[k].From);
+                if (Active[k].From is { } sf) SiteCancelled[sf] = now;
+                Active.Remove(k);
+            }
             // Відбій, коли загроза вже згасла за тайм-аутом (5.12 04:40 — офіційний відбій, а о 04:41 @monitor_ukr
             // перепостив «Загрозу балістики з Брянська» → нова ☄ тривога): тиша після відбою — і для неактивних.
             // Лише проти перепостів старої загрози: «Знову/Повторно загроза» одразу після відбою — справжня (4.12 21:54).
@@ -382,6 +403,9 @@ public static class BallisticAlert
                 if (oblasts.Count == 0) _allClear = now;
                 else foreach (var o in oblasts) if (!gone.Contains(o)) LateClear[o] = now;
             }
+            // «По балістиці з Таганрогу відбій» — про район пуску, хай навіть у межах каналу вже нічого не діяло
+            // (15.12 21:01:47 @veselyy_pivden, а за 4 с @povitryanatrivogaaa «Загроза балістики з Таганрога» — перепост).
+            if (text is not null && SiteOf(text) is { } cs) SiteClearSaid[cs.name] = now;
             if (enemyPpo && gone.Except(flown).ToArray() is { Length: > 0 } ppoGone) { _ppoAt = now; _ppoOblasts = _ppoOblasts.Union(ppoGone).ToArray(); }
             return gone;
         }
