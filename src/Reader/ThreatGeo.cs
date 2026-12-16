@@ -194,6 +194,10 @@ public static class ThreatGeo
     // Центр Украины — грубое направление «вглубь страны» для стрелки, когда курс неизвестен.
     public static readonly (double lat, double lon) UACenter = (49.0, 31.2);
 
+    public static bool IsOblastCenter(string? name) => name is not null && OblastCenter.Values.Contains(name, StringComparer.OrdinalIgnoreCase);
+    /// Точка в межах обласного центру (≤ km від нього): район міста «Київський» (Харків), «Печерськ» (Київ).
+    public static bool NearOblastCenter((double lat, double lon)? p, double km = 12) =>
+        p is { } q && OblastCenter.Values.Any(c => Of(c) is { } cg && Km(cg, q) <= km);
     // Область (каноническое «Xська») → её админцентр (для фолбэка, когда мелкий город не найден).
     static readonly Dictionary<string, string> OblastCenter = new(StringComparer.OrdinalIgnoreCase)
     {

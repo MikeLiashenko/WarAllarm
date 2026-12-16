@@ -1554,6 +1554,11 @@ public sealed class ThreatTracker
                           : t.Kind == ThreatKind.Ballistic && !t.Launch ? TimeSpan.FromMinutes(4)
                           // Х-22/32: 3500–4500 км/г, від кордону до Києва ~6 хв — 4 хв без згадок означає, що вже долетіла.
                           : Kh22Track(t) && !t.Launch ? TimeSpan.FromMinutes(4)
+                          // Ракета вже долетіла до міста, куди летіла («Ракета на місто», Х-59 з Бєлгородщини на Харків ~4 хв):
+                          // без нових згадок 4 хв — влучила / збита, а не висить над містом 10–20 хв (16.12 09:11–09:21 Харків).
+                          : t.Kind == ThreatKind.Missile && !t.Launch && !t.Orbit && t.Approach is not null && !t.Glide && t.OrbitingAt(now) ? TimeSpan.FromMinutes(4)
+                          // «Ракета на місто» без напрямку — мітка одразу над обласним центром: та сама ракета, що вже на місці.
+                          : t.Kind == ThreatKind.Missile && !t.Launch && !t.Orbit && t.Approach is null && t.Amount <= 2 && (ThreatGeo.IsOblastCenter(t.LastPlace) || ThreatGeo.NearOblastCenter(t.Pos)) ? TimeSpan.FromMinutes(4)
                           : t.Zone == "UA" ? TimeSpan.FromMinutes(10)
                           : TimeSpan.FromMinutes(4);
             // Зведення виходять раз на 5–10 хв, але бувають паузи на 15+ (1.11: 17:13→17:29), і карта
