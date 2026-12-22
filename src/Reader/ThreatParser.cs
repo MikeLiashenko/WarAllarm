@@ -234,9 +234,35 @@ public static class ThreatParser
             if (pref || body.Contains(','))
             {
                 bool any = false;
-                foreach (var seg in body.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                var segs = body.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                // «Групи крилатих ракет на півдні Кіровоградщини, повз Рівне, Добровеличківку» (11.12 10:48 @kpszsu):
+                // перша частина — лише область, де вони зараз; далі — місця в ній. Не окрема мітка «Кіровоградщина (обл.)»
+                // поруч із «Рівне», а підказка області для місць (і тип зброї з першої частини).
+                string? segObl = null; (ThreatKind kind, string? extra)? segKind = null;
+                if (segs.Length >= 2 && OblastOnlySeg.Match(segs[0]) is { Success: true } om && Geo.Canonical(om.Groups["o"].Value) is { } so
+                    && segs.Skip(1).Any(x => !OblastOnlySeg.IsMatch(x) && Regex.IsMatch(x, @"(?-i:\p{Lu})")))
+                { segObl = so; segKind = HeadKind(segs[0]); segs = segs.Skip(1).ToArray(); }
+                string? prep = null;
+                foreach (var seg0 in segs)
                 {
-                    var te = ParseTargetLine(seg.Trim().TrimEnd('.', ';', ' '), oblast);
+                    var seg = seg0;
+                    // «повз Арбузинку, Братське, Єланець» — голі назви після першої беруть її прийменник.
+                    if (segObl is not null || pref)
+                    {
+                        if (Regex.Match(seg, @"^(повз|через|біля|над|на)\s", RegexOptions.IgnoreCase) is { Success: true } pm0) prep = pm0.Groups[1].Value;
+                        else if (prep is not null && Regex.IsMatch(seg, @"^(?-i:\p{Lu})")) seg = prep + " " + seg;
+                    }
+                    var te = ParseTargetLine(seg.Trim().TrimEnd('.', ';', ' '), segObl ?? oblast);
+                    if (te != null && segObl is null && pref && segKind is null && segs.Length >= 2) segKind = HeadKind(segs[0]);
+                    // «…Баштанку курсом на північний захід» — напрямок, не місце.
+                    if (te is { City: { } tc } && Regex.IsMatch(tc, @"^(?:північн|південн|східн|західн|північ|південь|схід|захід)\p{L}*(?:[\s-]+\p{L}+)?$", RegexOptions.IgnoreCase)) te = null;
+                    if (te != null && (segObl is not null || pref && segKind is not null))
+                        te = te with
+                        {
+                            Oblast = te.Oblast ?? segObl,
+                            Kind = te.Kind is ThreatKind.Unknown or ThreatKind.Target && segKind is { } sk ? sk.kind : te.Kind,
+                            Extra = te.Extra ?? segKind?.extra,
+                        };
                     if (te != null) { events.Add(te); any = true; }
                 }
                 if (any || pref) continue; // цель(и) разобраны ИЛИ это чистый заголовок области
@@ -255,6 +281,8 @@ public static class ThreatParser
               : new[] { e with { AlsoAt = null }, e with { City = also, AlsoAt = null } }
             : new[] { e }).ToList();
     }
+
+    static readonly Regex OblastOnlySeg = new(@"(?<!\p{L})(?:на|в|у)\s+(?:(?:півночі|півдні|сході|заході|центрі|північному|південному|північно|південно)[\s-]*(?:(?:сході|заході)\s+)?)?(?<o>\p{L}+(?:щин|ччин)\p{L}*)\s*[.!]*$", RegexOptions.IgnoreCase);
 
     /// Ракетний засіб у заголовку (бандероль, крилата, ракети, КАБ) — для рядків під ним.
     static (ThreatKind kind, string? extra)? HeadKind(string s)
@@ -434,6 +462,16 @@ public static class ThreatParser
         if (m.Success) return HeadingBefore.IsMatch(raw[..m.Index]);
         // Назву написано інакше («Песочин» → Пісочин, «на город» → Харків): дивимось на весь рядок.
         return HeadingAny.IsMatch(raw) && !AtPlace.IsMatch(raw);
+    }
+
+    // «повз Корсунь-Шевченківський», «на/повз Золотоношу», «біля Тального» — ціль уже там (її бачать), а не летить туди.
+    static readonly Regex PassBefore = new(@"(?<!\p{L})(?:повз|мимо|біля|возле|около|поблизу|над|через|районі|районе)\W*$", RegexOptions.IgnoreCase);
+    public static bool PassingAt(string raw, string? city)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || string.IsNullOrWhiteSpace(city)) return false;
+        var stem = city.Trim()[..Math.Min(3, city.Trim().Length)];
+        var m = Regex.Match(raw, @"(?<!\p{L})" + Regex.Escape(stem), RegexOptions.IgnoreCase);
+        return m.Success && PassBefore.IsMatch(raw[..m.Index]);
     }
 
     public static string? FromOf(string line)
