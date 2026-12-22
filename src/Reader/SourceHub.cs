@@ -749,6 +749,7 @@ public sealed class SourceHub
     static readonly Regex Cruise = new(@"крилат|крылат|калібр|калибр|бандерол|філін|филин|х-?101|х-?55|х-?59|х-?69|х-?22|х-?32|циркон|онікс|оникс|(?<!(?:на|в|у|до|над|біля|повз|під|через|від|з)\s+)(?<!\p{L})КР(?!\p{L})(?!\.?\s*Р[іиоІИО]г)(?!(?<=(?:^|\n)\W*КР)\s*:)", RegexOptions.IgnoreCase);
     static readonly Regex Weather = new(@"(?<!\p{L})(?:ГМЦ|укргідрометцентр\p{L}*|гідрометцентр\p{L}*|гидрометцентр\p{L}*|синоптик\p{L}*)(?!\p{L})|(?:пориви|порывы)\s+(?:\p{L}+-?\p{L}*\s+)?(?:вітру|ветра)|рівень\s+небезпечності", RegexOptions.IgnoreCase);
     static readonly Regex CruiseHead = new(@"^\W*(?:по\s+)?(?:КР|калібр\p{L}*|крилат\p{L}*(?:\s+ракет\p{L}*)?)[ \t]*:?[ \t]*\n", RegexOptions.IgnoreCase);
+    static readonly Regex Kh22Name = new(@"(?<!\p{L})[хx]-?\s?(?:22|32)(?:\s*/\s*(?:22|32))?(?!\d)", RegexOptions.IgnoreCase);
     static readonly Regex HyperName = new(@"циркон|онікс|оникс", RegexOptions.IgnoreCase);
     // «Ростов» (7.10 03:16 @krolevetsnews серед «запуски Цирконів») — звідки пускають, а не ракета, що повзе з кордону.
     static readonly Regex RfSite = new(@"^(?:ростов|таганрог|мілл[еє]рово|миллерово|курськ|курск|брянськ|брянск|воронеж|б[єе]лгород|орел|орёл|липецьк|липецк|смоленськ|смоленск|каспутін\s+яр)\p{L}{0,3}\W*$", RegexOptions.IgnoreCase);
@@ -1514,7 +1515,8 @@ public sealed class SourceHub
                 // Лише «загроза балістики» / «Крим балістика» (13.12 21:09–21:24) — ні: тоді над Дніпром кружляли реактивні шахеди.
                 _ballPts.RemoveAll(b => at - b.at > TimeSpan.FromMinutes(5));
                 bool ballFly = recentBall && !CruiseNear(pos, at) && BallNear(pos, at, 120);
-                if (ev.Kind == ThreatKind.Missile && Cruise.IsMatch(HyperName.Replace(clean, " "))) _cruisePts.Add((pos, at));
+                // Х-22/Х-32 — теж не «крилаті поруч»: «Х-32 на Бровари» (11.12 00:00) робила балістику по Києву крилатими на 800 км/г.
+                if (ev.Kind == ThreatKind.Missile && Cruise.IsMatch(Kh22Name.Replace(HyperName.Replace(clean, " "), " "))) _cruisePts.Add((pos, at));
                 if (ballFly && kind is ThreatKind.Missile or ThreatKind.Target or ThreatKind.Drone
                     && (ev.Kind is ThreatKind.Missile or ThreatKind.Target or ThreatKind.Unknown || bare)
                     && !DroneWord.IsMatch(clean) && !Cruise.IsMatch(clean) && !(extra ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase))
@@ -1526,6 +1528,10 @@ public sealed class SourceHub
                         || BallNear(pos, at, 50)
                            && (kind == ThreatKind.Missile // тип із контексту «2х Циркони»: «Далі … вектор і на Вишгород» (14.10 04:53)
                                || _ballCh.TryGetValue(src.User, out var bch) && at - bch < TimeSpan.FromMinutes(5)
+                               // «БРОВАРИ», «ДВРЗ», «ТЕЦ-6» (11.12 00:00 @kyiv_airdef) посеред залпу — ≥3 «балістика на Київ» за хвилину
+                               // поруч, а сам канал типу не назвав: це ракета, а не «Ціль» 250 км/г, що висить ще 10 хв.
+                               || bare && kind == ThreatKind.Target
+                                  && _ballPts.Count(b => at >= b.at && at - b.at <= TimeSpan.FromMinutes(1) && ThreatGeo.Km(b.pos, pos) <= 30) >= 3
                                // Голе «Дніпро!» за пів хвилини після «Загроза балістики (таганрог)» того ж каналу.
                                || bare && _ballThreatCh.TryGetValue(src.User, out var btc) && at - btc < TimeSpan.FromMinutes(2)))
                     {
@@ -1827,8 +1833,9 @@ public sealed class SourceHub
             }
             if (run.Count == 0) continue;
             // «у напрямку Макарова» (12.12 10:58) — Макарів на Київщині, а не село Макарове на Одещині:
+            // «4 крылатые РАКЕТЫ на Макаров» (рос., 10:58 @Nablydatel_Dozor) — теж він: ×4 летіли через Харківщину на Одещину.
             // родовий «-ова/-ову» — від «-ів» (Іванкова, Макарова), якщо такої назви немає дослівно.
-            if (Regex.Match(run[^1], @"^(\p{Lu}\p{L}+)ов(?:а|у|ом|і)$") is { Success: true } gm && !PlaceFinder.IsRealName(run[^1])
+            if (Regex.Match(run[^1], @"^(\p{Lu}\p{L}+)ов(?:а|у|ом|і|)$") is { Success: true } gm && !PlaceFinder.IsRealName(run[^1])
                 && PlaceFinder.IsRealName(gm.Groups[1].Value + "ів"))
                 run[^1] = gm.Groups[1].Value + "ів";
             // «в сторону Наливайковки» (рос., 12.12 11:12) — Наливайківка, а не Наливайка на Кіровоградщині.

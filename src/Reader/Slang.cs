@@ -88,6 +88,8 @@ public static class Slang
             // Латинські двійники в кириличному слові: «Kиїв», «Xарків».
             var l = LatinTwin.Replace(lines[i], m => Twins[m.Value[0]].ToString());
             foreach (var (re, to) in Words) l = re.Replace(l, to);
+            // Рос. «РАКЕТЫ на Макаров» (12.12 10:58 @Nablydatel_Dozor) — Макарів, а не Макарове на Одещині.
+            l = Regex.Replace(l, @"(?<!\p{L})Макаров(?!\p{L})", "Макарів");
             // «По Р. Шаболдам ⏎ 1 Змиев ⏎ 2 на Первомайский» — тип у заголовку, далі лише місця.
             if (ListHead.Match(l) is { Success: true } lh)
             {
