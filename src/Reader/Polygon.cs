@@ -198,11 +198,18 @@ public static class Polygon
             {
                 if (he.Ev.Kind != ThreatKind.Target)
                     tr.SweepWhere(t => t.Zone == "UA" && t.Kind == ThreatKind.Target && t.LastPlace == he.Place);
-                tr.IngestUa(he.Ev, at, (he.Place, he.Pos.lat, he.Pos.lon));
+                if (tr.IngestUa(he.Ev, at, (he.Place, he.Pos.lat, he.Pos.lon)) is { } up)
+                    foreach (var s0 in he.Sources) up.Threat.Srcs.Add(s0);
             }
+        if (r.FullList) tr.SweepWhere(t => ListStale(hub, t, at));
         if (show) Console.WriteLine($"        хаб: {r.Verdict} {(r.Verdict == HubVerdict.Confirmed ? string.Join("; ", r.Confirmed.Select(e => $"{e.Ev.Kind} {e.Place}×{e.Ev.Count}")) : r.Note)}");
         return r;
     }
+
+    /// Шахед / ціль, яких нове повне зведення каналу-джерела вже не називає (див. SourceHub.ListOutdated).
+    public static bool ListStale(SourceHub hub, Threat t, DateTime at) =>
+        t.Zone == "UA" && t.Kind is ThreatKind.Drone or ThreatKind.Target && !t.Launch && !t.Down && !t.Approx
+        && at - t.LastUpdate > TimeSpan.FromMinutes(1) && t.Pos is { } p && hub.ListOutdated(t.Srcs, t.LastUpdate, p, at);
 
     // Як Program.BallisticWatch (без постів у канали).
     static void BallisticWatch(SourceInfo? si, string text, DateTime now)

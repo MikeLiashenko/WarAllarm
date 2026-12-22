@@ -155,7 +155,10 @@ public static class AirFleet
         return LaunchedRe.Matches(t).Any(m => Near(m, NotLaunchRe)) || LaunchNowRe.Matches(t).Any(m => Near(m, NotLaunchNowRe));
     }
     static readonly Regex NotLaunchRe = new(@"загроз|в разі|у разі|якщо|в случае|можлив\w*\s+пуск|очіку\w*\s+(?:\S+\s+){0,2}пуск|слідкуємо за можлив", RegexOptions.IgnoreCase);
-    static readonly Regex TransferGuess = new(@"скоріш\p{L}*\s+за\s+все|скорее\s+всего|не\s+виключ|не\s+исключ|хоча\s+варіант|варіант\p{L}*\s+із\s+пуск", RegexOptions.IgnoreCase);
+    static readonly Regex TransferGuess = new(@"скоріш\p{L}*\s+за\s+все|скорее\s+всего|не\s+виключ|не\s+исключ|хоча\s+варіант|варіант\p{L}*\s+із\s+пуск"
+        // «маршрут польоту поки уточнюється, ймовірно переліт», «Мета вильоту наразі невідома, йм.передислокація на Оленью»
+        // (21.12 18:38) — здогад: група та сама, що «В повітрі 3 борти Ту-95МС з Українки», а не друга «переліт».
+        + @"|(?:ймовірн\p{L}*|йм\.|можлив\p{L}*|вероятн\p{L}*|возможн\p{L}*)\s*(?:\p{L}+\s+)?(?:переліт|передислок|перебаз|перелет)", RegexOptions.IgnoreCase);
     static readonly Regex TransferRe = new(@"переліт|передислок|перебаз|перелетіл|перелетел|спорядж", RegexOptions.IgnoreCase);
     static readonly Regex LinesRe = new(@"на пускових(?!\s+буд)|в районі (?:потенційних )?пускових|у районі (?:потенційних )?пускових|увійшли|заходят на пуск|заходять на пуск|перебувають в районі|на рубежах|в районе пусков", RegexOptions.IgnoreCase);
     static readonly Regex LinesWordRe = new(@"пускові|пускових|рубеж|рубіж", RegexOptions.IgnoreCase);
@@ -243,7 +246,8 @@ public static class AirFleet
     public static bool Ingest(string text, string src, DateTime now)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
-        var t = text.Replace(' ', ' ');
+        var t = StripReadiness(text.Replace(' ', ' '));
+        if (t.Length == 0 || DoneTransfer.IsMatch(t) && !Regex.IsMatch(t, @"зліт|злет|виліт|вилет|в повітрі|у повітрі|в воздухе", RegexOptions.IgnoreCase)) return false;
         // Довгі огляди («Ситуація станом на…», «ворог планує…») — не про політ зараз.
         if (t.Length > 450 || NewsRe.IsMatch(t) || !ActiveRe.IsMatch(t)) return false;
         lock (_gate)
@@ -294,6 +298,50 @@ public static class AirFleet
             }
             return false;
         }
+    }
+
+    // «18 бортів Ту-160, Ту-95мс і Ту-22м3 перебувають у готовності до масованої атаки» (21.12 12:52 @totallzrada),
+    // «До обстрілу готові: ⏎ 4 борти Ту-95МС на Оленьї ⏎ 5 бортів Ту-160 на Українці» (20:29 @veselyy_pivden), «Борти Ту-160 мають
+    // вилітати незабаром», «можуть бути бойові вильоти» — готовність і прогноз, а не політ: на карті були три групи ×18
+    // «летять · Брянська / Курська → Ростовська / Крим». Такі рядки викидаємо; «Додатково у повітрі 3 борти…» лишається.
+    static readonly Regex ReadyRe = new(
+        @"готовн|(?<!\p{L})готов[іиы](?!\p{L})|можуть\s+(?:бути\s+)?(?:\p{L}+\s+)?(?:вильот|вилет|злет|зліт)|мають\s+вилітати|можуть\s+вилетіти|очікуємо|ожидаем|ймовірн\p{L}*\s+атак|вероятн\p{L}*\s+атак",
+        RegexOptions.IgnoreCase);
+    static readonly Regex AtBaseRe = new(@"^\W*\d+\s*(?:х\s*)?борт\p{L}*\s+Ту-?\s?\d+\p{L}*\s+(?:на|в|у)\s+\p{Lu}", RegexOptions.IgnoreCase);
+
+    // «Якщо це бойовий виліт, то прибуття в район Вологди (пускові рубежі) 2:30–3:30» (21.12 18:45 @InfoROMen) — умова, а не де
+    // борти зараз: група з Українки «опинилась» у Вологодській області й стала на карті.
+    static readonly Regex IfSentence = new(@"(?:^|(?<=[.!?\n]))\s*(?:якщо|если|у разі|в разі|в случае)\b[^.!?\n]*[.!?]?", RegexOptions.IgnoreCase);
+
+    // «Впродовж доби противник виконав передислокацію … 4х Ту-95мс Українка → Оленья» (21.12 18:19 @war_monitor), «Здійснено
+    // додаткові передислокації», «передислокував 3 борти», «Чотири борти передислокувались» — уже сіли там, а не летять зараз.
+    static readonly Regex DoneTransfer = new(
+        @"викона\p{L}*\s+(?:\p{L}+\s+)?передислок|здійснен\p{L}*\s+(?:\p{L}+\s+)?передислок|передислокува(?:в|ла|ли|лись|лися)(?!\p{L})|передислоцирова(?:л|ли|лись)(?!\p{L})|перебазува(?:в|ли|лись)(?!\p{L})|дозавершу\p{L}*\s+(?:\p{L}+\s+){0,4}передислок",
+        RegexOptions.IgnoreCase);
+
+    static string StripReadiness(string t)
+    {
+        t = IfSentence.Replace(t, " ");
+        if (!ReadyRe.IsMatch(t)) return t;
+        var keep = new List<string>();
+        bool header = false;
+        foreach (var line in t.Split('\n'))
+        {
+            var l = line.Trim();
+            if (l.Length == 0) { keep.Add(line); continue; }
+            // Речення з готовністю/прогнозом — геть; заголовок «До обстрілу готові:» — разом зі списком під ним.
+            if (ReadyRe.IsMatch(l))
+            {
+                header = l.TrimEnd().EndsWith(':');
+                var rest = string.Join(" ", Regex.Split(l, @"(?<=[.!?])\s+").Where(x => !ReadyRe.IsMatch(x)));
+                if (rest.Trim().Length > 0 && ActiveRe.IsMatch(rest)) keep.Add(rest);
+                continue;
+            }
+            if ((header || AtBaseRe.IsMatch(l)) && !ActiveRe.IsMatch(l)) continue;
+            header = false;
+            keep.Add(line);
+        }
+        return string.Join("\n", keep).Trim();
     }
 
     static int Rank(Phase p) => p switch { Phase.Lines => 1, Phase.Launched => 2, Phase.Return => 3, Phase.Landed => 4, _ => 0 };
@@ -353,12 +401,22 @@ public static class AirFleet
                 && mine.Where(x => x.Phase == Phase.Up && x.Origin == from.Name && now - x.First < TimeSpan.FromHours(1) && (n == 0 || x.N == 0 || x.N == n))
                        .OrderByDescending(x => x.Seen).FirstOrDefault() is { } same)
                 recent.Add(same);
+            // Навпаки: «Переліт 4 Ту-95МС з Українки на Якутію» (@eRadarrua), а за хвилину «В повітрі 4 Ту-95МС з Українки.
+            // Ймовірно тренування» (@Angry_Pol, 18.12 08:03) — той самий виліт, а не друга бойова група.
+            if (ph is null or Phase.Up && takeoff && from is not null && recent.Count == 0
+                && mine.Where(x => x.Phase == Phase.Transfer && x.Origin == from.Name && now - x.First < TimeSpan.FromHours(1) && (n == 0 || x.N == 0 || x.N == n))
+                       .OrderByDescending(x => x.Seen).FirstOrDefault() is { } tr)
+                recent.Add(tr);
             if (pos is { } pp && recent.Count(x => Rank(x.Phase) < 2) > 1)
                 g = recent.Where(x => Rank(x.Phase) < 2).OrderBy(x => x.PosAt_(now) is { } q ? ThreatGeo.Km(q, (pp.lat, pp.lon)) : 1e9).First();
             else g = recent.OrderBy(x => Rank(x.Phase) < 3 ? 0 : 1).ThenByDescending(x => x.Seen).FirstOrDefault();
             // Новий зліт з аеродрому, а стара група давно відстрілялась — це новий виліт.
             // (Повтори старої новини про зліт годинами пізніше — та сама група.)
             if (g is not null && takeoff && from is not null && Rank(g.Phase) >= 3 && now - g.PhaseAt > TimeSpan.FromHours(3)) g = null;
+            // «Зліт 2 бортів Ту-95МС з Оленегорська, тренування» (21.12 22:18), а група ×3 з Українки ще над Сибіром — новий виліт
+            // з іншого аеродрому, а не та сама група (вона «перестрибнула» на Мурманщину ×2).
+            if (g is not null && takeoff && from is not null && g.Origin.Length > 0 && g.Origin != from.Name
+                && g.PosAt_(now) is { } gq && ThreatGeo.Km(gq, (from.Lat, from.Lon)) > 300) g = null;
             if (g is null && !takeoff && !more && ph is null && pos is null && dest is null)
                 return false; // «борти» без місця й без групи — нічого не знаємо
         }
@@ -446,7 +504,9 @@ public static class AirFleet
                         Phase.Return => quiet > TimeSpan.FromHours(3),
                         Phase.Lines => quiet > TimeSpan.FromHours(4),
                         Phase.Launched => quiet > TimeSpan.FromHours(3),
-                        Phase.Transfer => quiet > TimeSpan.FromHours(10),
+                        // «Переліт 4 Ту-95МС з Українки на Якутію, тренування» (18.12 08:03) — далекий схід, Україні не загрожує:
+                        // не тримаємо його в «літаках» 10 годин (о 09:10 ще висів у списку).
+                        Phase.Transfer => quiet > (FarEast(g, now) ? TimeSpan.FromMinutes(30) : TimeSpan.FromHours(10)),
                         _ => quiet > TimeSpan.FromHours(g.Type == "Ту-22М3" ? 6 : 12),
                     };
                 if (gone) { _groups.Remove(g); changed = true; }
@@ -478,6 +538,10 @@ public static class AirFleet
     };
 
     /// Група близько до України (≤ 1300 км від центру) — показуємо на карті (притиснутою до краю).
+    /// Група за тисячі км від України (Українка, Якутія) і летить не до нас.
+    static bool FarEast(Group g, DateTime now) => g.PosAt_(now) is { } p && ThreatGeo.Km(p, (49.0, 31.5)) > 2500
+        && (g.Dest is not { } d || ThreatGeo.Km(d, (49.0, 31.5)) > 2500);
+
     public static bool Near(Group g, DateTime now) => g.PosAt_(now) is { } p && ThreatGeo.Km(p, (49.0, 31.5)) <= 1300;
 
     /// Рядок для бота / «Зараз»: «✈ Ту-22М3 ×3 — летять · Орловська обл. → пускові рубежі (з Оленья) · рубежі ~00:40».

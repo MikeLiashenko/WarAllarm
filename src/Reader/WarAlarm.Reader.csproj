@@ -18,6 +18,8 @@
   <ItemGroup>
     <!-- Learned shahed flows ("flows" command over journal/*.jsonl): markers move along them. -->
     <None Include="flows.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('flows.txt')" />
+    <!-- Fallback village gazetteer (GeoNames, CC BY 4.0): places missing from Cities.cs. -->
+    <None Include="villages.tsv" CopyToOutputDirectory="PreserveNewest" Condition="Exists('villages.tsv')" />
     <!-- Map images: Roboto (the app's font, Apache-2.0) and the app logo, same look locally and on the server. -->
     <None Include="assets\*.ttf;assets\logo.png;assets\logo_kyiv.png;assets\logo_kharkiv.png;assets\LICENSE-Roboto.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

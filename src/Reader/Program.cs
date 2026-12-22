@@ -3767,6 +3767,8 @@ async Task HandleHub(SourceInfo si, string text, string src, string time, int ms
             if (postMemo.Count > 3000)
                 foreach (var k in postMemo.Where(kv => now - kv.Value.at > TimeSpan.FromMinutes(40)).Select(kv => kv.Key).ToList()) postMemo.Remove(k);
         }
+    // Нове повне зведення каналу-списку: його старі мітки, яких у зведенні вже нема, — геть (18.12 «Славгород ×2» 27 хв).
+    if (r.FullList && tracker.SweepWhere(t => { lock (t.Srcs) return Polygon.ListStale(hub, t, now); }).Count > 0) drew = true;
     if (drew)
     {
         MapWriter.SourcesJson = hub.Json(now);
