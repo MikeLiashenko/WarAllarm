@@ -263,8 +263,8 @@ TargetMotion _orbit(MapTarget t, double lat, double lon, double flownKm, int now
   return (lat: lat, lon: lon, heading: hd);
 }
 
-/// ✈ Літак-носій (state.planes): летить від точки поста до мети зі своєю швидкістю; поза картою
-/// (Брянськ, Смоленськ, Енгельс) — притиснутий до її краю, щоб було видно, що він уже там.
+/// ✈ Літак-носій (state.planes): летить від точки поста до мети зі своєю швидкістю; завжди в
+/// справжній точці. Притиснутий до краю карти, він «стояв» над Чернігівщиною, хоча був над Смоленською обл. (22.12).
 TargetMotion _planeMotion(MapTarget t, int nowMs, bool frozen) {
   var lat = t.lat, lon = t.lon, heading = t.heading ?? 0;
   final to = t.to;
@@ -276,14 +276,12 @@ TargetMotion _planeMotion(MapTarget t, int nowMs, bool frozen) {
     lon = t.lon + (to[1] - t.lon) * f;
     if (d > 5) heading = bearingDeg(t.lat, t.lon, to[0], to[1]);
   }
-  const lat0 = 52.38 - 7.99 + 0.2, lat1 = 52.38 - 0.18, lon0 = 22.14 + 0.2, lon1 = 22.14 + 18.09 - 0.2;
-  final cl = lat.clamp(lat0, lat1).toDouble(), co = lon.clamp(lon0, lon1).toDouble();
-  if (t.orbit && !frozen && cl == lat && co == lon) {
+  if (t.orbit && !frozen) {
     final ang = (nowMs / 400) % 360;
-    final p = moveKm(cl, co, ang, 20);
+    final p = moveKm(lat, lon, ang, 20);
     return TargetMotion(lat: p.lat, lon: p.lon, heading: (ang + 90) % 360);
   }
-  return TargetMotion(lat: cl, lon: co, heading: heading);
+  return TargetMotion(lat: lat, lon: lon, heading: heading);
 }
 
 TargetMotion motionOf(MapTarget t, int nowMs, {bool frozen = false}) {

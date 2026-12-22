@@ -419,7 +419,8 @@ function kabAt(t, u){
   const dl = 2*v*(c[0]-a[0]) + 2*u*(b[0]-c[0]), dn = 2*v*(c[1]-a[1]) + 2*u*(b[1]-c[1]);
   return [lat, lon, (Math.atan2(dn*Math.cos(lat*RAD), dl)/RAD + 360) % 360];
 }
-// ✈ Літак-носій: летить від точки поста до мети зі своєю швидкістю; поза картою — біля її краю.
+// ✈ Літак-носій: летить від точки поста до мети зі своєю швидкістю; завжди в справжній точці:
+// притиснутий до краю карти, він «стояв» над Чернігівщиною, хоча був над Смоленською обл. (22.12 22:36).
 function planeMotion(t, now){
   let lat = t.lat, lon = t.lon, heading = t.hdg || 0;
   if(t.to){
@@ -428,10 +429,8 @@ function planeMotion(t, now){
     lat = t.lat + (t.to[0]-t.lat)*f; lon = t.lon + (t.to[1]-t.lon)*f;
     if(d > 5) heading = bearing(t.lat, t.lon, t.to[0], t.to[1]);
   }
-  const cl = [Math.min(B.lat1-0.18, Math.max(B.lat1-B.latSpan+0.2, lat)), Math.min(B.lon0+B.lonSpan-0.2, Math.max(B.lon0+0.2, lon))];
-  const off = cl[0] !== lat || cl[1] !== lon;
-  if(t.circling && !off){ const ang = (now/400)%360, q = moveKm(cl[0], cl[1], ang, 20); return { lat:q[0], lon:q[1], heading:(ang+90)%360, plane:true }; }
-  return { lat:cl[0], lon:cl[1], heading, plane:true, off };
+  if(t.circling){ const ang = (now/400)%360, q = moveKm(lat, lon, ang, 20); return { lat:q[0], lon:q[1], heading:(ang+90)%360, plane:true }; }
+  return { lat, lon, heading, plane:true };
 }
 
 function motionOf(t, now, alarm){
@@ -740,6 +739,25 @@ function extras(s, now){
   return out;
 }
 
+// ✈ Літак за краєм екрана: іконки немає (вона виглядала б як літак над Україною) — підпис біля краю зі стрілкою й відстанню.
+function planeEdge(t, mo, x, y, color, used){
+  const top = Math.max(document.getElementById('upd').getBoundingClientRect().bottom, document.getElementById('hud').getBoundingClientRect().bottom, 40) + 20, cx = W/2, cy = H/2;
+  const [ux, uy] = unproj(cx, cy), f = PF(mo.lon, mo.lat);
+  let dx = f[0]-ux, dy = f[1]-uy; if(cam.on){ const q = [dx*cam.cy_ - dy*cam.sy_, dx*cam.sy_ + dy*cam.cy_]; dx = q[0]; dy = q[1]; }
+  const k = Math.min(dx ? (W/2-16)/Math.abs(dx) : 1e9, dy < 0 ? (cy-top)/-dy : dy > 0 ? (H-90-cy)/dy : 1e9);
+  let ex = cx + dx*k, ey = cy + dy*k;
+  const ang = (Math.atan2(dx, -dy)/RAD + 360) % 360, arrow = ['↑','↗','→','↘','↓','↙','←','↖'][Math.round(ang/45)%8];
+  const l1 = arrow+' ✈ '+t.type+(t.n > 1 ? ' ×'+t.n : '')+' · '+t.phaseText;
+  const l2 = (t.where ? t.where+' · ' : '')+'за межами екрана'+(t.eta && !t.circling ? ' · ~'+t.eta : '');
+  ctx.font = '700 12px "Segoe UI",system-ui,sans-serif';
+  const hw = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width)/2 + 8;
+  if(fit.narrow) ey = top; // телефон: бічний підпис ліг би на Україну — усі вгорі, бік показує стрілка
+  ex = Math.max(hw, Math.min(W-hw, ex));
+  while(used.some(u => Math.abs(u[1]-ey) < 30 && Math.abs(u[0]-ex) < u[2]+hw)) ey += ey < cy ? 32 : -32;
+  used.push([ex, ey, hw]);
+  text(l1, ex, ey, 12, color, 'center'); text(l2, ex, ey+14, 10.5, hexA(color, .85), 'center');
+}
+
 function draw(){
   if(!fit) computeFit();
   // Вікно ще без розміру (прихована вкладка, міні-застосунок під час відкриття): кадр пропускаємо, інакше drawImage кидає і анімація стає назавжди.
@@ -850,8 +868,11 @@ function draw(){
   // Дальні — першими (у 3D ближчі перекривають дальні).
   if(cam.on) icons.sort((a, b) => a.gy - b.gy);
   // Силуети — поверх ліній.
-  for(const { t, cat, color, x, y, gx, gy, alt, mo, hs } of icons){
+  const edges = [], planeOff = i => i.t.plane && (!isFinite(i.x+i.y) || i.x < 4 || i.x > W-4 || i.y < 4 || i.y > H-4);
+  for(const i of icons) i.off = planeOff(i);
+  for(const { t, cat, color, x, y, gx, gy, alt, mo, hs, off } of icons){
     if(mo.landed) continue;
+    if(off){ if(!focusCat || cat === focusCat) planeEdge(t, mo, x, y, color, edges); continue; }
     if(alt > 0 && !(focusCat && cat !== focusCat)){
       ctx.save(); ctx.globalAlpha = (t.down || t.forecast) ? .35 : .7;
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.ellipse(gx, gy, badgeR*.8, badgeR*.8*cam.cp, 0, 0, 7); ctx.fill();
@@ -872,10 +893,8 @@ function draw(){
     if(t.forecast) text('прогноз', x, y+badgeR+12, 10.5, hexA(color,.9), 'center');
     if(t.down) text(t.altNote || 'падає', x, y+badgeR+13, 11, '#FF6B5E', 'center');
     if(t.plane){
-      // «Ту-22М3 · летять» і де: «↑ Орловська обл.» — поза картою стрілка показує, куди він за краєм.
       text(t.type + ' · ' + t.phaseText, x, y+badgeR+13, 11, color, 'center');
-      const arrow = mo.off ? (mo.lat >= B.lat1-0.2 ? '↑ ' : mo.lon >= B.lon0+B.lonSpan-0.25 ? '→ ' : mo.lon <= B.lon0+0.25 ? '← ' : '↓ ') : '';
-      const sub2 = (t.where ? arrow + t.where : '') + (t.toName ? ' → ' + t.toName : '') + (t.eta && !t.circling ? ' ~' + t.eta : '');
+      const sub2 = (t.where||'') + (t.toName ? ' → ' + t.toName : '') + (t.eta && !t.circling ? ' ~' + t.eta : '');
       if(sub2) text(sub2, x, y+badgeR+26, 10.5, hexA(color, .85), 'center');
     }
     if(n > 1 && (!spread || n > SPREAD_MAX)) text('×'+n, x, y-badgeR-3, 13, PAL.tx, 'center');
@@ -894,7 +913,7 @@ function draw(){
     ctx.fillStyle = PAL.primary; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.tx; ctx.stroke();
     text(home.name, hx, hy-10, 12, PAL.tx, 'center');
   }
-  drawn = { icons, r: badgeR };
+  drawn = { icons: icons.filter(i => !i.off), r: badgeR };
   const red = (s.alerts && s.alerts.redCount) || 0, yel = (s.alerts && s.alerts.yellowCount) || 0;
   updateLegend(icons, red, yel);
   const total = threats.reduce((a,t) => a+(t.n||1), 0);
@@ -902,6 +921,9 @@ function draw(){
   const strat = (Array.isArray(s.planes) ? s.planes : []).filter(p => p && p.strat).map(p => `✈ ${p.type}${p.n > 1 ? ' ×'+p.n : ''} ${p.phaseText}`);
   sub.textContent = `Тривога: ${red} обл · жовтий рівень: ${yel} · цілей: ${total}` + (strat.length ? ' · ' + strat.join(', ') : '');
   sub.style.color = red > 0 ? '#FF453A' : yel > 0 ? '#F4C550' : '#2FD17C';
+  // Телефон: довгий рядок («✈ Ту-22М3 …») займає 2–3 рядки — «оновлено» стає під ним, а не поверх.
+  const updEl = document.getElementById('upd');
+  updEl.style.top = W <= 600 ? (document.getElementById('hud').getBoundingClientRect().bottom + 3)+'px' : '';
   if(home) showStars(dangerStars(home, threats, Array.isArray(s.aviation) ? s.aviation : [],
     s.ballThreat && Array.isArray(s.ballThreat.active) ? s.ballThreat.active : []));
 }
