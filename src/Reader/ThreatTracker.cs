@@ -79,6 +79,7 @@ public sealed class Threat
     /// Скільки постів назвали цю «ракету» балістикою і скільки — прямо крилатою (10.12 20:25: «Ціль на Запоріжжя»
     /// з контексту каналу стала «Ракета (крилата)», а за нею два десятки «Балістика на Запоріжжя / Дніпро»).
     public int BallVotes, CruiseVotes;
+    public bool NamedBall; // хоч один канал прямо сказав «балістика / Іскандер», а не лише «швидкісна»
     // Approach — не «летить до міста», а плавний переліт мітки з того місця, де її видно, до
     // щойно названого: без телепортів між районами, далі — потоком.
     public bool Glide;
@@ -307,6 +308,12 @@ public sealed class ThreatTracker
                                            && now - b.LastUpdate <= TimeSpan.FromMinutes(3)
                                            && (b.Pos is { } bp && ThreatGeo.Km(bp, pos) <= 5 || b.Hits.Contains(gp.name))))
                 ev = ev with { Kind = ThreatKind.Ballistic, Extra = null };
+            // «2 швидкісні на Богодухів» стали балістикою, а за хвилину ПС: «Крилаті ракети в р-ні Богодухова» (20.11 06:44) —
+            // мітка, про яку жоден канал не сказав «балістика», — це вони.
+            if (ev.Kind == ThreatKind.Missile && !approx && CruiseWord.IsMatch(ev.Raw) && !Hyper.IsMatch(ev.Raw))
+                foreach (var b in _active.Values.Where(b => b.Kind == ThreatKind.Ballistic && !b.NamedBall && !b.Launch && !b.Down && b.Zone == "UA"
+                                                            && now - b.LastUpdate <= TimeSpan.FromMinutes(5) && b.Pos is { } bp1 && ThreatGeo.Km(bp1, pos) <= 40))
+                { b.Kind = ThreatKind.Missile; b.Ammo = "крилата"; }
             // Атака Х-22/32 (12.12 10:54–11:01): «2х Ракети на Городню», «Ракета курсом на Чернігівщину» (@kpszsu),
             // «крылатые РАКЕТЫ на Черниговскую», «2 🚀 на Гончарівське» — ті самі Х-22, а не окремі «крилаті 800 км/г»:
             // на карті було 23 ракети замість ~8. Тип без назви + поруч (≤300 км, ≤4 хв) летить Х-22/32 → це вона.
@@ -349,7 +356,8 @@ public sealed class ThreatTracker
             // «Літин» і «Гнівань» не злипались в одну ціль із останнім ×N (губились дрони).
             // На карті вони все одно в одній точці — кластер МapWriter підсумує ×N.
             // «Циркон на Канів» і «КР на Канів» — різні мітки: окремий ключ, щоб псевдонім місця не злив їх (5.12 08:28).
-            var kseg = ev.Kind == ThreatKind.Missile && IsHyper(ev.Extra) ? "Hyper" : ev.Kind.ToString();
+            var kseg = ev.Kind == ThreatKind.Missile && IsHyper(ev.Extra) ? "Hyper"
+                : ev.Kind == ThreatKind.Missile && (ev.Extra ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase) ? "Rszv" : ev.Kind.ToString();
             var key = approx ? $"UA:обл:{gp.name}:{(ev.City ?? "").ToLowerInvariant()}:{kseg}" : $"UA:{gp.name}:{kseg}";
             var placeKey = key;
             bool fastEv = FastEvent(ev, pos, now), fastMerged = false;
@@ -442,7 +450,7 @@ public sealed class ThreatTracker
             List<Threat>? oblGroups = isNew && ev.Kind == ThreatKind.Missile && (approx || gp.name.EndsWith("(обл.)", StringComparison.Ordinal)) && !Slang.NewTarget(ev.Raw)
                 ? _active.Values.Where(c => c.Kind == ThreatKind.Missile && c.Zone == "UA" && !c.Launch && !c.Down && !c.Approx && c.Pos is not null
                                             && !c.LastPlace.EndsWith("(обл.)", StringComparison.Ordinal)
-                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && SameAmmo(ev.Extra, c.Ammo) && IsHyper(c.Ammo) == IsHyper(ev.Extra)
+                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(6) && Rszv(c) == (ev.Extra ?? "").StartsWith("РСЗВ", StringComparison.OrdinalIgnoreCase) && SameAmmo(ev.Extra, c.Ammo) && IsHyper(c.Ammo) == IsHyper(ev.Extra)
                                             && ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos) <= 250)
                        .OrderBy(c => ThreatGeo.Km(c.DrawPos(now) ?? c.Pos!.Value, pos)).ToList()
                 : null;
@@ -576,6 +584,7 @@ public sealed class ThreatTracker
                 if (t.BallVotes >= 2 && t.BallVotes > t.CruiseVotes * 2 && (t.Count <= 2 || t.BallVotes >= 6))
                 { t.Kind = ThreatKind.Ballistic; t.Ammo = null; }
             }
+            if (ev.Kind == ThreatKind.Ballistic && Regex.IsMatch(ev.Raw, @"балісти|баллист|балист|іскандер|искандер|кн-?23|циркон", RegexOptions.IgnoreCase)) t!.NamedBall = true;
             t!.Ammo = IsJet(ev.Extra) ? ev.Extra : t.Ammo ?? (ev.Kind == t.Kind ? FitAmmo(t.Kind, ev.Extra) : null);
             if (t.Kind == ThreatKind.Missile && MissileWord.IsMatch(ev.Raw)) t.MissileNamed = true;
             t.Oblast = ev.Oblast ?? t.Oblast;
@@ -901,7 +910,7 @@ public sealed class ThreatTracker
             foreach (var c in _active.Values)
             {
                 bool sameKind = ev.Kind == ThreatKind.Missile ? c.Kind == ThreatKind.Missile : c.Kind is ThreatKind.Drone or ThreatKind.Target;
-                if (!sameKind || c.Zone != "UA" || c.Launch || c.Approx || c.Down || c.Pos is not { } cp) continue;
+                if (!sameKind || c.Zone != "UA" || c.Launch || c.Approx || c.Down || c.Pos is not { } cp || Rszv(c)) continue;
                 if (c.Stage is TrackStage.Impact or TrackStage.Passed) continue;
                 var age = now - c.LastUpdate;
                 if (age > TimeSpan.FromMinutes(15) || age < TimeSpan.Zero) continue;
@@ -1305,6 +1314,12 @@ public sealed class ThreatTracker
         {
             if (c.Kind != ThreatKind.Missile || c.Zone != "UA" || c.Launch || c.Approx || c.Down || c.Pos is not { } cp) continue;
             if (now - c.LastUpdate > TimeSpan.FromMinutes(8) || !SameAmmo(ev.Extra, c.Ammo)) continue;
+            // «3 на Баштанку ⏎ 3 на Новий Буг ⏎ 5 на Новоукраїнку» в одному пості (11.12 10:47) — різні групи, а не одна,
+            // що перестрибує з рядка в рядок (на карті лишалась тільки остання).
+            if (c.LastUpdate == now) continue;
+            // «РСЗО на Старый Салтов», а за 3 хв «4-8 ракет курсом на Краснокутск» (20.11 06:49 @cxidua): залп РСЗВ не летить далі,
+            // а вся група Х-101 на Полтаву підписувалась «РСЗВ «Град» ×8 · 2500 км/г».
+            if (Rszv(c)) continue;
             // «Циркон» не кружляє над областю: «Ракета курсом на Золотоношу» за 2 хв після нього — інша ракета (5.12 08:30).
             if (IsHyper(c.Ammo) != IsHyper(ev.Extra)) continue;
             double km = Math.Min(ThreatGeo.Km(cp, pos), ThreatGeo.Km(c.DrawPos(now) ?? cp, pos));

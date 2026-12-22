@@ -210,7 +210,7 @@ public static class Slang
     // 5.12: київський монітор будив місто («загроза по місту 🚀 балістика») на кожен такий пост,
     // а «5 бортів Ту-160… крилаті ракети» ставало «Ракета ×5».
     public static readonly Regex StrategicAviation = new(
-        @"(?<!\p{L})ту[-\s]?(?:160|95|22)|тушк|стратегічн\p{L}*\s+(?:авіац|бомбард)|стратегическ\p{L}*\s+(?:авиац|бомбард)|пусков\p{L}*\s+рубеж|рубеж\p{L}*\s+пуск|вологд|енгельс|оленя|українк|украинк",
+        @"(?<!\p{L})ту[-\s]?(?:160|95|22)|(?<!\p{L})тушк|стратегічн\p{L}*\s+(?:авіац|бомбард)|стратегическ\p{L}*\s+(?:авиац|бомбард)|пусков\p{L}*\s+рубеж|рубеж\p{L}*\s+пуск|вологд|енгельс|оленя|(?<!\p{L})(?:українк|украинк)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// …але «Х-101 курсом на Київ», «над Черкащиною», «→ Умань» — уже ракета над Україною.
     public static readonly Regex OverUkraine = new(
@@ -219,10 +219,15 @@ public static class Slang
     // «курс на пускові рубежі», «взяли курс в бік аеродрому» — курс літака, а не ракети.
     static readonly Regex PlaneCourse = new(@"(?:курс|напрям)\p{L}*\s+(?:\p{L}+\s+){0,4}?(?:пусков\p{L}*|рубеж\p{L}*|аеродром\p{L}*|посадк\p{L}*|українк\p{L}*)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    public static bool FarStrategic(string text) => StrategicAviation.IsMatch(text) && !OverUkraine.IsMatch(PlaneCourse.Replace(text, " "));
+    // «3 циркони підлітає до Трипілля/Українки/Києва!» (7.10 03:17) — місто Українка під Києвом, а не аеродром Ту-95.
+    static readonly Regex FastOnly = new(@"циркон|балісти|баллист|онікс", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex PlaneWord = new(@"(?<!\p{L})ту[-\s]?\d|(?<!\p{L})тушк|борт|стратег|аеродром|аэродром|зліт|виліт|вологд|енгельс|оленя|рубеж|рубіж", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    public static bool FarStrategic(string text) => // «Новоукраїнка» (11.12 10:43: групи КР і офіційна «Загроза високошвидкісних» зникали як «стратегічна авіація»),
+        // «Трипілля та Українка теж увага» (14.10 05:58 @kyiv_airdef) — теж місто.
+        !((FastOnly.IsMatch(text) || !StrategicAviation.IsMatch(Regex.Replace(text, @"(?<!\p{L})(?:українк|украинк)\p{L}*", " ", O))) && !PlaneWord.IsMatch(text)) && StrategicAviation.IsMatch(text) && !OverUkraine.IsMatch(PlaneCourse.Replace(text, " "));
 
     public static bool BallisticMention(string? text) =>
-        text is { Length: > 0 } && Regex.IsMatch(text, @"балісти|баллист|іскандер|искандер|кн-?23|(?:високо)?швидкісн\w*\s+ціл|скоростн\w*\s+цел", O);
+        text is { Length: > 0 } && Regex.IsMatch(text, @"балісти|баллист|(?:іскандер|искандер)(?!\p{L}*\W{0,3}[кk](?![\p{L}]|\W?\d))|циркон|кн-?23|(?:високо)?швидкісн\w*\s+ціл|скоростн\w*\s+цел", O);
 
     // ── 🛡 Вороже ППО ───────────────────────────────────────────────────────────
     // «Попередньо, працює вороже ППО», «Робота ворожого ППО», «Відомо про роботу засобів ППО ворога»,

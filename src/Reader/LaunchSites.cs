@@ -17,7 +17,7 @@ public static class LaunchSites
         (@"воронеж|voronezh", "Воронеж", 51.66, 39.20),
         (@"ростов|rostov", "Ростов", 47.23, 39.72),
         (@"таганрог|taganrog", "Таганрог", 47.22, 38.90),
-        (@"міллерово|миллерово", "Міллерово", 48.92, 40.39),
+        (@"мілл[еє]ров|милл?еров", "Міллерово", 48.92, 40.39),
         (@"орл[аі]|орел|орьол|орёл|oryol", "Орел", 52.97, 36.06),
         (@"липецьк|липецк", "Липецьк", 52.61, 39.59),
         (@"джанко", "Джанкой", 45.71, 34.39),
@@ -71,6 +71,8 @@ public static class LaunchSites
         var low = from.Trim().ToLowerInvariant();
         var obl = Geo.Oblasts.FirstOrDefault(kv => low.StartsWith(kv.Key[..Math.Max(4, kv.Key.Length - 3)])).Value;
         if (obl != null) return ThreatGeo.ResolveOblast(obl);
+        // «ракета на місто від Кам'янця» (20.11 07:50, Чернівці) — Кам'янець-Подільський, а не село на Черкащині за 300 км.
+        if (System.Text.RegularExpressions.Regex.IsMatch(low, @"^кам['’ʼ]ян(?:ець|ця|цю)$") && ThreatGeo.Resolve("Кам'янець-Подільський") is { } kp) return kp;
         return PlaceFinder.Find(from, region ?? Array.Empty<string>(), 400);
     }
 

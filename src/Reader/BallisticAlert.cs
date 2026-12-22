@@ -21,6 +21,9 @@ public static class BallisticAlert
     const double ReachKm = 420;
     /// Місцевий канал пише про загрозу «з X»: його область — лише якщо X не надто далеко.
     const double LocalReachKm = 560;
+    // «Циркон» з Воронежа / Міллерового дістає до Києва: 14.10 04:37:51 київський канал дав «Загроза БАЛІСТИКИ» (пуск з
+    // Воронежа), а бот лишив «області невідомі» — о 04:39 ракети вже летіли на Київ.
+    const double ZirconReachKm = 800;
 
     // Flown — у цю загрозу по області вже летіла балістика («Балістика на Київ»): «працює вороже ППО» після неї —
     // це не «схоже, не пуски по нас» (10.12 20:19: так написали в Київ після 8 балістичних по столиці).
@@ -94,7 +97,10 @@ public static class BallisticAlert
     // 48 годин» вмикали ☄ по Київщині без жодного пуску.
     // «Сьогодні загроза по балістиці актуальна» (1.12 00:26, @shahedradar) — нагадування на день, не пуск.
     // «Є інформація про можливий російський ракетний удар вранці по Києву» (1.12 08:40) — два слова між «можливий» і «удар».
-    public static readonly Regex Forecast = new(@"загроз\p{L}*\s+(?:\p{L}+\s+){0,3}?актуальн|сьогодні\s+(?:\p{L}+\s+){0,2}?загроз|(?:впродовж|протягом|в\s+течение|у\s+наступн\w*|в\s+наступн\w*|в\s+ближайш\w*)\s+(?:\d+\s*х?\s+)?(?:ночі|ноч|годин|час|доби|діб|сут|дня|днів|дней|тижн)"
+    public static readonly Regex Forecast = new(@"на\s+наступн\p{L}*\s+\d|наступн\p{L}*\s+(?:\d+\s*-?х?\s+)?(?:діб|доб|годин|днів|дні)|наступн\p{L}*\s+пар\p{L}*\s+дн|завершу\p{L}*\s+підготовк|завершает\s+подготовк|найближчими|бойов\p{L}*\s+готовн|балісти\p{L}*\s+готов|можлив\p{L}*\s+застосуванн|не\s+виключаю|(?<!\p{L})pinned(?!\p{L})"
+        // «Напамʼятаю про 7х бортів Ту-95мс на Оленьї, 12х Калібрів в морі, балістику і різні шахеди» (19.11 22:33) — на ніч.
+        + @"|нап\p{L}*мʼ?.?ята\p{L}*\s+про|нагаду\p{L}*\s+про"
+        + @"|загроз\p{L}*\s+(?:\p{L}+\s+){0,3}?актуальн|сьогодні\s+(?:\p{L}+\s+){0,2}?загроз|(?:впродовж|протягом|в\s+течение|у\s+наступн\w*|в\s+наступн\w*|в\s+ближайш\w*)\s+(?:\d+\s*х?\s+)?(?:ночі|ноч|годин|час|доби|діб|сут|дня|днів|дней|тижн)"
         + @"|(?:цієї|ціеї|цiєї)\s*(?:/|чи|або|і|та)\s*наступн\w*\s+ноч|наступн\w*\s+ноч|следующ\w*\s+ноч|можлив\w*\s+(?:\p{L}+\s+){0,2}?(?:балістичн\w*\s+)?(?:обстріл|удар|атак)|протягом\s+(?:найближч\w*\s+)?(?:\d+\s+)?(?:ночі|ноч|годин|доби|діб|дня|днів|тижн)"
         + @"|(?:по\s+)?балісти\w*\s+тиша|найближч\w*\s+(?:\d+\s+)?(?:годин|ноч|дн|доб|тижн)|найближч\w*\s+(?:\w+\s+)?(?:ноч|дн|доб|тижн)|розвідк\w*\s+(?:сша|британ)|загроз\w*\s+масованого|на\s+(?:цю|найближчу)\s+ніч|сьогодні\s+вночі|до\s+ранку"
         + @"|увага\s+таким|ворог\s+планує|планує\s+(?:завдати|удар)|готу[єю]т?ься|підготува\w*|готові\s+до|в\s+наявності"
@@ -110,7 +116,11 @@ public static class BallisticAlert
     /// Новина постфактум, а не пуск зараз (26.11 08:59: «🗞 У Києві внаслідок російської атаки балістичними
     /// ракетами постраждали 7 людей» вмикало «☄ Загроза балістики» по Києву).
     // «Восемь баллистических ракет несколько дней назад ударили по Дарницкой ТЭЦ» (30.11 18:26) — новина.
-    static readonly Regex AfterNews = new(@"^\W*🗞|(?:кілька|декілька|несколько|пару)\s+(?:днів|дней|тижнів|недель)\s+(?:тому|назад)|(?<!\p{L})(?:вдарил|ударил|влучил|поцілил)\p{L}*|(?<!\p{L})(?:увійшл|прилетіл|влетіл|зайшл)\p{L}*\s+(?:в|у|по)\s+(?!укритт)|(?<!\p{L})(?:був|була|було|були|был|была|были)\s+під\s+(?:обстріл|удар|атак)|(?<!\p{L})(?:уражен|поражен)\p{L}*|(?:було|сталос\p{L}*)\s+влучан|під\s+завал|внаслідок|в\s+результаті|постраждал|загинул|поранен|травмован|наслідк|зруйнован|пошкоджен"
+    static readonly Regex AfterNews = new(@"(?:впала|упала|впали|упали)\s+на\s+(?:територ|білорус|полі)|^\W*🗞"
+        // Ніч 14.10: «Щодо балістичного удару по Києву не було попередження… — Зеленський», «Балістика може бити без
+        // попередження ще мінімум кілька тижнів»; 7.10 «Кременчук зазнав комбінованого удару… балістичними» — новини.
+        + @"|зеленськ|зеленск|не\s+було\s+попереджен|попереджен[^.\n]*\s+не\s+було|без\s+попереджен\p{L}*\s+(?:від|ще|от|еще|ещё)|(?<!\p{L})зазна(?:в|ла|ло|ли)(?!\p{L})|(?:був|була)\s+відбій"
+        + @"|(?:кілька|декілька|несколько|пару)\s+(?:днів|дней|тижнів|недель)\s+(?:тому|назад)|(?<!\p{L})(?:вдарил|ударил|влучил|поцілил)\p{L}*|(?<!\p{L})(?:увійшл|прилетіл|влетіл|зайшл)\p{L}*\s+(?:в|у|по)\s+(?!укритт)|(?<!\p{L})(?:був|була|було|були|был|была|были)\s+під\s+(?:обстріл|удар|атак)|(?<!\p{L})(?:уражен|поражен)\p{L}*|(?:було|сталос\p{L}*)\s+влучан|під\s+завал|внаслідок|в\s+результаті|постраждал|загинул|поранен|травмован|наслідк|зруйнован|пошкоджен"
         + @"|пострадал|погиб|ранен|последстви"
         // «Дрони атакували підприємство в російському Великому Новгороді… виробництвом ракет «Іскандер-М»» (12.12 10:10) —
         // новина про завод, а бот писав «☄ Загроза балістики Волинь».
@@ -130,6 +140,17 @@ public static class BallisticAlert
     //   • нова «Загроза» / «Ще балістика на Київ» — знову повна (4 ⭐).
     static readonly Regex WaitClear = new(@"(?:очіку\p{L}*|чека\p{L}*|жд\p{L}*)\s+(?:на\s+)?(?:відбо|відбій|отбо)|(?<!\p{L})(?:буде|будет)\s+(?:відбій|отбой)", O);
     static readonly Regex LowerRx = new(@"без\s+фіксац|поки\s+(?:\p{L}+\s+)?(?:без\s+(?:ціл|загроз|пуск)|тиша|чисто)|(?:балісти|баллист|швидкісн)\p{L}*\W{0,3}(?:\p{L}+\s+){0,3}?(?:тиша|все(?!\p{L}))", O);
+    static readonly Regex StrikeNow = new(@"(?:удар|приліт|прильот|вибух)\p{L}*\s+(?:від\s+)?(?:балісти|баллист)\p{L}*\s+по\s+[^.!?\n]*без\s+фіксац", O);
+    static readonly Regex NoneRx = new(@"не\s+вбача\p{L}*[^.!?\n]*загроз|(?:ніяких|жодних)\s+загроз|(?:ймовірн|вірогідн)\p{L}*\s+рсзв", O);
+    /// Для областей: речення лише про крилаті / шахеди — не про балістику («групи Калібрів у напрямку Тернопільщини.
+    /// Триває загроза балістики», 20.11 06:37 — ☄ загорялась на Тернопільщині).
+    static string BallisticPart(string text)
+    {
+        var parts = Regex.Split(text, @"(?<=[.!?\n])\s+|\n").Where(x => x.Trim().Length > 0).ToList();
+        if (parts.Count < 2 || !parts.Any(Slang.BallisticMention)) return text;
+        return string.Join("\n", parts.Where(x => Slang.BallisticMention(x) || !OtherWeapon.IsMatch(x)));
+    }
+    static readonly Regex OtherWeapon = new(@"калібр|калибр|х-?\s*(?:101|59|69|22|555)|крилат|крылат|шахед|шахєд|бпла|реактив|дрон|мопед|🛵|геран", O);
     static readonly Regex IfWord = new(@"(?<!\p{L})(?:якщо|если)(?!\p{L})", O);
     // «Загроза застосування високошвидкісних цілей» (@UkraineAlarmSignal) — сповіщення однієї громади, і 1.12 та 5.12
     // воно йшло за крилатими (Вільшани → Скороходове → Магдалинівка → Олександрія → Новий Буг → Умань → Біла Церква):
@@ -154,6 +175,10 @@ public static class BallisticAlert
         // Вечірній допис монітора (26.11 22:49 @monitoring_kyiv: «Добрий вечір… На ніч зберігається загроза
         // балістики, тому поки без кота… нагадаю за збір») — розмова, а не сигнал. Живий сигнал — коротко й по суті.
         if (Chatty.IsMatch(text) && (text.Length > 160 || text.Count(c => c == '\n') >= 3)) return Kind.None;
+        // «Швидкісні цілі в Суджанському районі, Курщини. Ймовірно РСЗВ» (14.10 07:04), «Не вбачаю ніяких загроз балістики».
+        if (NoneRx.IsMatch(text)) return Kind.None;
+        // «❗Знову удар балістикою по Києву без фіксації» (14.10 22:45) — б'ють просто зараз, а «без фіксації» знижувало тривогу.
+        if (text.Length <= 160 && StrikeNow.IsMatch(text) && !AfterNews.IsMatch(text)) return Kind.Threat;
         if (WaitClear.IsMatch(text) && !IfWord.IsMatch(text)) return Kind.Clear;
         if (ThreatTracker.BallisticClear.IsMatch(text) || ClearMore.IsMatch(text) || LowerRx.IsMatch(text))
             return HardClear.IsMatch(text) && !IfWord.IsMatch(text) ? Kind.Clear : Kind.Lower;
@@ -231,9 +256,30 @@ public static class BallisticAlert
         }
     }
 
-    public static string[] ScopeOf(IEnumerable<string> localCanon, string text, DateTime? at = null)
+    /// Місцевий канал сам каже, що це не його: «Балістика з Брянська. Нам без загроз» (7.10 @shovnebi, 13.10 @kropPPY),
+    /// «Загроза балістики з Криму, станом на зараз для нас без загрози» (19.11 @kharkivlife), «Область фіолетовий 🟪»
+    /// (@dnipro_alerts: пуск далеко, стежимо) — своєї області не вмикаємо; решта каналів і ПС вмикають, як і раніше.
+    static readonly Regex NotUs = new(@"(?<!\p{L})(?:нам|(?:для|у)\s+нас|по\s+нам|(?:для\s+)?нашій?\p{L}*\s+област\p{L}*)\s*[-—–:,]?\s*(?:поки\s+|наразі\s+|зараз\s+)?(?:без\s+(?:\p{L}+\s+)?загроз|не\s+загрож|без\s+небезпек)", O);
+    static readonly Regex PurpleUs = new(@"(?<!\p{L})(?:область|для\s+нас|по\s+нам|ми)\W{0,4}(?:\p{L}+\s+)?(?:🟪\W*)?фіолетов", O);
+    static readonly Regex OtherThreat = new(@"дрон|бпла|шахед|турб|реактивн|каб|крилат|крылат", O);
+    static string[] NotOurs(string[] scope, IEnumerable<string> localCanon, string text)
     {
-        var said = Mentioned(text);
+        if (scope.Length == 0) return scope;
+        bool said = Regex.Split(text, @"(?<=[.!?\n])\s+|\n").Any(x => NotUs.IsMatch(x) && !OtherThreat.IsMatch(x));
+        bool purple = text.Contains("🟪") || PurpleUs.IsMatch(text);
+        if (!said && !purple) return scope;
+        var local = Local(localCanon);
+        if (local.Count == 0) return scope;
+        var far = SiteOf(text) is { } s && SiteReach.TryGetValue(s.name, out var reach) ? reach : null;
+        return scope.Where(o => !local.Contains(o) || !said && (far is null ? !PurpleUs.IsMatch(text) || SiteOf(text) is not null : far.Contains(o))).ToArray();
+    }
+
+    public static string[] ScopeOf(IEnumerable<string> localCanon, string text, DateTime? at = null) =>
+        NotOurs(ScopeRaw(localCanon, text, at), localCanon, text);
+
+    static string[] ScopeRaw(IEnumerable<string> localCanon, string text, DateTime? at)
+    {
+        var said = Mentioned(BallisticPart(text));
         if (said.Length > 0) return said;
         var now = at ?? DateTime.Now;
         var site = SiteOf(text);
@@ -256,7 +302,7 @@ public static class BallisticAlert
         if (local.Count > 0)
         {
             if (site is not { } s0) return local.ToArray();
-            var near = local.Where(o => Center(o) is not { } c || ThreatGeo.Km(c, (s0.lat, s0.lon)) <= LocalReachKm).ToList();
+            var near = local.Where(o => Center(o) is not { } c || ThreatGeo.Km(c, (s0.lat, s0.lon)) <= (o is "Kiev" or "Kiev City" && s0.lon > 38 && s0.lat > 46.5 ? ZirconReachKm : LocalReachKm)).ToList();
             if (!forUs && near.Count > 1 && SiteReach.TryGetValue(s0.name, out var reach) && near.Any(reach.Contains))
                 near = near.Where(reach.Contains).ToList();
             return near.ToArray();
@@ -278,7 +324,11 @@ public static class BallisticAlert
         // «По нам поки тиша і мінус… Крилаті ракети наразі на Черкащині» (5.12 08:27 @dnipro_alerts) — про свою
         // область, а Черкащину лише згадано: знижувало загрозу саме там, де за хвилину полетіла балістика на Канів.
         if (local.Count > 0 && ForUs.IsMatch(text)) return local.ToArray();
-        var said = Mentioned(text);
+        // «На Херсонщині наразі без швидкісних цілей. Під обстрілом Київ та Дніпро» (7.10 03:18 @kherson_monitoring) —
+        // чисто лише на Херсонщині, а знижувало тривогу Києву посеред удару: області — з речення про «чисто».
+        var clean = string.Join("\n", Regex.Split(text, @"(?<=[.!?\n])\s+|\n").Where(x => ThreatTracker.BallisticClear.IsMatch(x)
+            || ClearMore.IsMatch(x) || LowerRx.IsMatch(x) || Slang.BallisticMention(x)));
+        var said = Mentioned(clean.Length > 0 ? clean : text);
         if (said.Length > 0) return said;
         if (local.Count > 0) return local.ToArray();
         if (SiteOf(text) is { } s)
