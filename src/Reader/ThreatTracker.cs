@@ -79,6 +79,7 @@ public sealed class Threat
     /// Скільки постів назвали цю «ракету» балістикою і скільки — прямо крилатою (10.12 20:25: «Ціль на Запоріжжя»
     /// з контексту каналу стала «Ракета (крилата)», а за нею два десятки «Балістика на Запоріжжя / Дніпро»).
     public int BallVotes, CruiseVotes;
+    public int Posts; // скільки постів поставили / оновили цю мітку
     public bool NamedBall; // хоч один канал прямо сказав «балістика / Іскандер», а не лише «швидкісна»
     // Approach — не «летить до міста», а плавний переліт мітки з того місця, де її видно, до
     // щойно названого: без телепортів між районами, далі — потоком.
@@ -345,6 +346,23 @@ public sealed class ThreatTracker
                 && _active.Values.Any(c => CruiseTrack(c) && c.Zone == "UA"
                                            && now - c.LastUpdate <= TimeSpan.FromMinutes(5) && (c.DrawPos(now) ?? c.Pos) is { } cp && ThreatGeo.Km(cp, pos) <= 200))
                 ev = ev with { Kind = ThreatKind.Missile, Extra = null };
+            // «На Гатне» без типу, а в каналу щойно була мова про ракети Х-22 (22.12 21:33): над Гатним летіла «Герань-5», про яку
+            // писали всі, а на карті ще й «ракета на Гатне» з-під Городні за 170 км. Тип лише з контексту каналу + свіжий (≤4 хв)
+            // реактивний дрон поруч (≤20 км) + жодної ракети в небі поблизу — це він. Названу ракету не чіпаємо ніколи.
+            if (ev.Kind == ThreatKind.Missile && !approx && !MissileWord.IsMatch(ev.Raw) && !Regex.IsMatch(ev.Raw, @"швидкісн|скоростн|балісти|баллист|циркон|кинджал|пуск|🚀", RegexOptions.IgnoreCase)
+                && _active.Values.Any(c => c.Zone == "UA" && c.Kind == ThreatKind.Drone && IsJet(c.Ammo) && !c.Down && now - c.LastUpdate <= TimeSpan.FromMinutes(4)
+                                           && (c.DrawPos(now) ?? c.Pos) is { } jp && Math.Min(ThreatGeo.Km(jp, pos), ThreatGeo.Km(c.Pos!.Value, pos)) <= 20)
+                && !_active.Values.Any(c => c.Zone == "UA" && c.Kind is ThreatKind.Missile or ThreatKind.Ballistic && !c.Down && now - c.LastUpdate <= TimeSpan.FromMinutes(5)
+                                            && (c.DrawPos(now) ?? c.Pos) is { } rp && ThreatGeo.Km(rp, pos) <= 300))
+                ev = ev with { Kind = ThreatKind.Drone, Extra = "реакт. шахед" };
+            // «Ракета / швидкісна на Гатне» від одного каналу, а інші за ≤2 хв уточнили: «реактивний БпЛА на Гатне» — помилкова
+            // ракета знімається. Лише мітка з єдиного поста й без типу: справжню називають одразу багато каналів.
+            if (ev.Kind == ThreatKind.Drone && IsJet(ev.Extra) && !approx
+                && _active.Values.FirstOrDefault(c => c.Zone == "UA" && c.Kind is ThreatKind.Missile or ThreatKind.Ballistic && !c.Launch && !c.Down && !c.Approx
+                                                      && c.Posts <= 1 && c.LastUpdate == c.FirstSeen && c.Count <= 1 && !c.NamedBall && !IsHyper(c.Ammo)
+                                                      && (c.Ammo is null || GuessedAmmo(c.Ammo)) && !WholeCity.IsMatch(c.LastPlace)
+                                                      && now - c.LastUpdate <= TimeSpan.FromMinutes(2) && c.Pos is { } wp && ThreatGeo.Km(wp, pos) <= 3) is { } wrong)
+                _active.Remove(wrong.Id);
             // «Шахед на Київщину», «з Чернігівщини в бік Київщини» — це область, КУДИ летить, а не де він:
             // та сама ціль із сусідньої області перелітає межу (нова мітка в центрі Київщини — ні).
             if ((approx || gp.name.EndsWith("(обл.)")) && ev.Kind is ThreatKind.Drone or ThreatKind.Target or ThreatKind.Missile
@@ -569,7 +587,7 @@ public sealed class ThreatTracker
                 && Flows.Against(here, pos, IsJet(t.Ammo) || IsJet(ev.Extra)))
             {
                 if (t.Approach is null) t.LastUpdate = now;
-                t.Hits.Add(ev.City ?? gp.name);
+                t.Hits.Add(ev.City ?? gp.name); t.Posts++;
                 return new TrackUpdate(t, false, TrackSound.None, Note(t));
             }
             // Прямо сказано «реактивний» — швидкість уточнюємо навіть для вже відомої цілі.
@@ -600,7 +618,7 @@ public sealed class ThreatTracker
             t.LastUpdate = now;
             if (_lastRaw.Count > 2000) _lastRaw.Clear();
             _lastRaw[t.Id] = ev.Raw;
-            t.Hits.Add(ev.City ?? gp.name);
+            t.Hits.Add(ev.City ?? gp.name); t.Posts++;
             // Група ракет, що переїхала: «на Чорноморськ» без числа не зменшує «7х» групи.
             t.Count = movedGroup ? Math.Max(t.Count, Math.Max(1, ev.Count)) : ev.Count > 0 ? ev.Count : 1;
             t.PrevDistKm = t.DistKm;

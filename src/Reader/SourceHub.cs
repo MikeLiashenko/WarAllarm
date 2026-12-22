@@ -2016,6 +2016,8 @@ public sealed class SourceHub
     {
         var p = phrase.Trim().TrimEnd('.', '!', ' ', ';', '‼', '❗', '\uFE0F');
         p = Regex.Replace(p, @"\s+(?:[ХXхx]-?\d{2,3}|заход(?:ять|ит|ить)|залітають|залітає|уважно|(?:[-–—]\s*)?увага)$", "", RegexOptions.IgnoreCase).TrimEnd();
+        // «⚠️ Гатне Герань-5» (22.12 21:33 @shahedradar) — тип після назви місця.
+        p = Regex.Replace(p, @"\s+(?:герань|герані|geran)[\s-]?\d?$", "", RegexOptions.IgnoreCase).TrimEnd();
         p = Regex.Replace(p, @"^\W*\d+\s*[хx]?\s*(?:КР|ракет\p{L}*|калібр\p{L}*)\s+(?:на|до|у бік|в бік)\s+", "", RegexOptions.IgnoreCase);
         p = Regex.Replace(p, @"(?<!\p{L})ЧЗВ\s*[-–—/]\s*(?=\p{Lu})", "");
         p = Regex.Replace(p, @"(?<!\p{L})(Київськ\p{L}*)\s+(?:ВДСХ|вдсх|в-ще)(?!\p{L})", "Київське водосховище");
