@@ -334,7 +334,7 @@ public static class Slang
         low = StripCraft(low);
         int best = 0;
         // «вже близько 10 ранку ракети можуть зайти» (1.12 06:31) — година, а не кількість.
-        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:(?!ранку|вечора|ночі|хвилин|годин|км)[\p{L}'ʼ\-]+\s+){0,2}(?:ракет|кр(?!\p{L}))"))
+        foreach (Match m in Regex.Matches(low, @"(?<![\d:.])(\d{1,3})\s*(?:х\s*)?(?:(?!ранку|вечора|ночі|хвилин|годин|км)[\p{L}'ʼ\-]+\s+){0,2}(?:ракет|кр(?!\p{L})(?!\.?\s*р[іи]г))"))
             if (int.TryParse(m.Groups[1].Value, out var n) && n is > 1 and <= 200 && n > best) best = n;
         return best > 0 ? best : null;
     }

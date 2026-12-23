@@ -195,7 +195,7 @@ public sealed class ThreatTracker
             && !Regex.IsMatch(e.Raw, @"(?<!\d)(?:[2-9]|\d{2})\s*(?:ракет|ціл|балістик)", RegexOptions.IgnoreCase))
         {
             var zp = pos ?? ZoneCenter(zone);
-            if (Deep(zp) && FastJustGone(zp, now)) return null;
+            if (Deep(zp) && FastJustGone(zp, now) && !NewWave(zp, e.Raw, "zone:" + zone, now)) return null;
             // «Ціль на Чернігівщині» у київського монітора — про ту саму ракету, де б над областю вона не була.
             if (isNew && Deep(zp) && LoneFast(zp, now, nearOk: true, anyDir: e.Tier == KhTier.FarOblast) is { } loneZ)
             {
@@ -204,6 +204,12 @@ public sealed class ThreatTracker
                 return new TrackUpdate(loneZ, false, TrackSound.None, Note(loneZ));
             }
         }
+        // «КР рухаються повз Чернігівщину та Полтавщину» (23.12 10:43 @nebo_raketa) — про ракети, що їх уже ведуть усі: окрема мітка над
+        // Полтавою стояла 9 хв і росла до ×4, хоча там ніхто не летів.
+        if (isNew && e.Kind == ThreatKind.Missile && e.Tier == KhTier.FarOblast
+            && _active.Values.Any(a => a.Zone == "UA" && a.Kind is ThreatKind.Missile or ThreatKind.Ballistic && !a.Down && !a.Launch && now - a.LastUpdate <= TimeSpan.FromMinutes(5)
+                                       && (a.DrawPos(now) ?? a.Pos) is { } fp && ThreatGeo.Km(fp, pos ?? ZoneCenter(zone)) <= 200))
+            return null;
         if (isNew && e.Kind is ThreatKind.Missile or ThreatKind.Ballistic
             && NearRocketUa(pos ?? ZoneCenter(zone), now) is { } uaR)
         {
@@ -380,7 +386,7 @@ public sealed class ThreatTracker
             var placeKey = key;
             bool fastEv = FastEvent(ev, pos, now), fastMerged = false;
             // Одиночна швидкісна ціль щойно зникла / збита — це запізнілий перепост про неї, а не нова ракета.
-            if (fastEv && FastJustGone(pos, now)) return null;
+            if (fastEv && FastJustGone(pos, now) && !NewWave(pos, ev.Raw, ev.Source, now)) return null;
             if (_alias.TryGetValue(key, out var aliased) && _active.ContainsKey(aliased)) key = aliased;
             // Х-22 летить ~1 км/с: «Городня» → «Чернігів» → «Пакуль» за 2 хв — та сама ракета, а не три мітки
             // (12.12 11:07–11:10: 2 ракети стали 7). «Ще ракета», «новий пуск» — нова.
@@ -525,7 +531,7 @@ public sealed class ThreatTracker
             }
             // Балістика щойно впала тут: перепост чи звіт «прийшов / було 8» — не нова ракета (крім «новий пуск», «ще»).
             if (isNew && !approx && ev.Kind is ThreatKind.Ballistic or ThreatKind.Missile && BallJustLanded(pos, now)
-                && !Slang.NewTarget(ev.Raw) && !Regex.IsMatch(ev.Raw, @"пуск|ще\s+(?:одн|\d)|повторн", RegexOptions.IgnoreCase))
+                && !NewWave(pos, ev.Raw, ev.Source, now))
             {
                 _alias.Remove(placeKey);
                 return null;
@@ -1227,6 +1233,28 @@ public sealed class ThreatTracker
     // не повертають її на карту (25.11: після вибухів о 22:47 знову «×6», ще й «×8» біля ТЕЦ).
     readonly List<((double lat, double lon) at, DateTime when)> _ballLanded = new();
     static readonly TimeSpan BallQuiet = TimeSpan.FromMinutes(5);
+    // Нова хвиля чи запізнілий перепост? Тишу після «вибухів» / «зникла» знімає: ПС ЗСУ (перепостів не пише), «ще / повторно /
+    // пуск / друга», або кілька різних каналів за 45 с, що називають балістику чи ракету (23.12: за ніч і день тиша
+    // з'їла 114 живих постів, цілі хвилі 22:57, 13:27, 13:44 і 13:50 по Києву). Один пізній пост тиші не знімає.
+    readonly List<(DateTime at, (double lat, double lon) pos, string src, bool named)> _voices = new();
+    static readonly Regex NextWave = new(@"пуск|спуск|(?<!\p{L})(?:ще|ещ[её])(?!\p{L})(?!\s+(?:летить|летит|в\s+повітрі|триває|актуальн|не\s))|повторн|(?<!\p{L})(?:друг|трет|четверт)\p{L}{1,2}(?!\p{L})|(?<!\p{L})п['’ʼ]ят[ау](?!\p{L})", RegexOptions.IgnoreCase);
+    bool NewWave((double lat, double lon) pos, string raw, string? src, DateTime now)
+    {
+        bool named = FastWord.IsMatch(raw);
+        _voices.RemoveAll(v => now - v.at > TimeSpan.FromSeconds(45));
+        if (src is { } s0 && !_voices.Any(v => v.src == s0 && v.named == named && ThreatGeo.Km(v.pos, pos) <= 40)) _voices.Add((now, pos, s0, named));
+        var near = _voices.Where(v => ThreatGeo.Km(v.pos, pos) <= 60).ToList();
+        double score = near.GroupBy(v => v.src).Sum(g => g.Any(v => v.named) ? 1 : .5);
+        // Перші пів хвилини після прильоту запізнілих постів найбільше — тоді треба більше голосів.
+        bool early = _ballLanded.Any(x => now - x.when < TimeSpan.FromSeconds(30) && ThreatGeo.Km(x.at, pos) <= 40)
+                     || _fastGone.Any(x => now - x.when < TimeSpan.FromSeconds(30) && ThreatGeo.Km(x.at, pos) <= LoneFastKm);
+        bool official = named && string.Equals(src, "kpszsu", StringComparison.OrdinalIgnoreCase);
+        if (!official && !Slang.NewTarget(raw) && !NextWave.IsMatch(raw) && score < (early ? 3 : 2)) return false;
+        _ballLanded.RemoveAll(x => ThreatGeo.Km(x.at, pos) <= 40);
+        _fastGone.RemoveAll(x => ThreatGeo.Km(x.at, pos) <= LoneFastKm);
+        return true;
+    }
+
     bool BallJustLanded((double lat, double lon) p, DateTime now)
     {
         _ballLanded.RemoveAll(x => now - x.when > BallQuiet);
@@ -1752,11 +1780,17 @@ public sealed class ThreatTracker
     // «Вибухи у Києві» — балістика, що летіла туди (ціль ≤ 40 км), уже долетіла.
     public int LandBallistic((double lat, double lon) at, DateTime now)
     {
-        lock (_gate) _ballLanded.Add((at, now));
+        // «Вибухи у Києві» пишуть ще кілька хвилин після прильоту: вони не продовжують тишу (23.12 13:44, 13:50 — нова
+        // хвиля «Балістика на Київ» від десяти каналів не з'являлась на карті, бо кожен такий пост глушив її ще на 5 хв).
+        lock (_gate)
+            if (!_ballLanded.Any(x => now - x.when <= BallQuiet && ThreatGeo.Km(x.at, at) <= 40)
+                || _active.Values.Any(t => t.Kind == ThreatKind.Ballistic && !t.Launch && (t.To ?? t.Pos) is { } bt && ThreatGeo.Km(bt, at) <= 40
+                                           && now - t.FirstSeen > TimeSpan.FromSeconds(60)))
+                _ballLanded.Add((at, now));
         return SweepWhere(t => t.Kind is ThreatKind.Ballistic or ThreatKind.Missile && !t.Launch
                                && (t.To ?? t.Pos) is { } to && ThreatGeo.Km(to, at) <= 40
                                && (t.Kind == ThreatKind.Ballistic || now - t.LastUpdate < TimeSpan.FromMinutes(6))
-                               && now - t.FirstSeen > TimeSpan.FromSeconds(20)).Count;
+                               && now - t.FirstSeen > TimeSpan.FromSeconds(t.Kind == ThreatKind.Ballistic ? 45 : 20)).Count;
     }
 
     // Погасить цели по произвольному условию (например, все цели в области, где офиц. отбой).

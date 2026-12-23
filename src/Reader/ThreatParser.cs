@@ -22,6 +22,8 @@ public record ThreatEvent(ThreatKind Kind, string? Oblast, string? City, int Cou
     public string? AlsoAt { get; init; }
     // Місце за старим правилом («на Y» з «повз X на Y»), якщо X нема в довіднику.
     public string? Fallback { get; init; }
+    // Канал, чий пост оновив ціль (ставить SourceHub): трекер рахує незалежні голоси про нову хвилю.
+    public string? Source { get; init; }
 }
 
 public static class Geo
