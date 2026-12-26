@@ -22,6 +22,9 @@
   #stars .st{font-size:19px;letter-spacing:1px}
   #stars .adv{font-weight:600;color:#C9D1DB;max-width:300px}
   #upd{position:fixed;right:16px;top:14px;font-size:12px;color:var(--mut)}
+  #stale{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;max-width:min(420px,88vw);padding:14px 16px;border-radius:14px;
+    background:#5A1414;border:1px solid #FF6B61;color:#FFF;font-size:14px;line-height:1.45;text-align:center;pointer-events:none}
+  #stale b{font-size:17px}
   #err{position:fixed;right:16px;bottom:12px;font-size:12px;color:#FF9A93}
   canvas{touch-action:none;cursor:grab} canvas.drag{cursor:grabbing}
   /* Кнопки масштабу — як у застосунку (праворуч угорі). */
@@ -154,6 +157,7 @@
 <div id="wrap"><canvas id="cv"></canvas></div>
 <div id="hud"><b>WarAlarm · Карта тривог</b><div id="sub">завантаження…</div><div id="stars" hidden></div></div>
 <div id="upd"></div>
+<div id="stale" role="alert" hidden><b>⚠ Радар не оновлюється</b><br>Останні дані — <span id="staleT"></span>. Карта може бути порожня, навіть коли є загроза. Орієнтуйся на офіційну тривогу.</div>
 <button id="botBtn" hidden>🔔 Тривоги в Telegram</button>
 <div id="botCard" hidden><div class="bc" role="dialog" aria-labelledby="botT">
   <button class="x" aria-label="Закрити">✕</button>
@@ -922,7 +926,8 @@ function draw(){
   const sub = document.getElementById('sub');
   const strat = (Array.isArray(s.planes) ? s.planes : []).filter(p => p && p.strat).map(p => `✈ ${p.type}${p.n > 1 ? ' ×'+p.n : ''} ${p.phaseText}`);
   sub.textContent = `Тривога: ${red} обл · жовтий рівень: ${yel} · цілей: ${total}` + (strat.length ? ' · ' + strat.join(', ') : '');
-  sub.style.color = red > 0 ? '#FF453A' : yel > 0 ? '#F4C550' : '#2FD17C';
+  if(isStale()) sub.textContent = 'Дані застаріли — радар не оновлюється';
+  sub.style.color = red > 0 || isStale() ? '#FF453A' : yel > 0 ? '#F4C550' : '#2FD17C';
   // Телефон: довгий рядок («✈ Ту-22М3 …») займає 2–3 рядки — «оновлено» стає під ним, а не поверх.
   const updEl = document.getElementById('upd');
   updEl.style.top = W <= 600 ? (document.getElementById('hud').getBoundingClientRect().bottom + 3)+'px' : '';
@@ -1040,14 +1045,14 @@ function updateLegend(icons, red, yel){
   if(focusCat && !kinds[focusCat]) focusCat = null;
   const total = list.reduce((a, [c, n]) => a + (c === 'avia' || c === 'strat' ? 0 : n), 0);
   const zoomed = fit.narrow && view.s > 1.05;
-  const key = JSON.stringify([list, fc, focusCat, red, yel, zoomed]);
+  const key = JSON.stringify([list, fc, focusCat, red, yel, zoomed, isStale()]);
   if(key === legendKey) return;
   legendKey = key;
   // На телефоні, коли наближено, — лише рядок-заголовок, щоб не закривати карту.
   setMin(zoomed ? true : userMin != null ? userMin : false, false);
   const title = document.getElementById('lgTitle'), tot = document.getElementById('lgTot');
-  title.textContent = list.length ? 'На карті зараз' : 'Цілей на карті немає';
-  title.style.color = list.length ? '' : '#2FD17C';
+  title.textContent = isStale() ? 'Дані застаріли' : list.length ? 'На карті зараз' : 'Цілей на карті немає';
+  title.style.color = isStale() ? '#FF6B61' : list.length ? '' : '#2FD17C';
   tot.textContent = total ? (total + ' ' + (total % 10 === 1 && total % 100 !== 11 ? 'ціль' : total % 10 >= 2 && total % 10 <= 4 && (total % 100 < 10 || total % 100 >= 20) ? 'цілі' : 'цілей')) : '';
   tot.hidden = !total;
   lg.classList.toggle('focus', !!focusCat);
@@ -1173,9 +1178,20 @@ addEventListener('keydown', e => { if(e.key === 'Escape') closeBot(); });
 function stamp(){
   botLink();
   document.getElementById('err').textContent = '';
-  const d = new Date(); document.getElementById('upd').textContent =
-    'оновлено '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  showAge();
 }
+// «Оновлено» — час даних СЕРВЕРА, а не час завантаження сторінки: 26.12 сервер мовчав 14 годин, а сайт писав «оновлено 10:32 · цілей: 0».
+const STALE_MS = 3*60*1000;
+function isStale(){ return !isDemo && !!(latest && latest.ts) && Date.now() - latest.ts > STALE_MS; }
+function showAge(){
+  if(isDemo || !latest || !latest.ts) return;
+  const d = new Date(latest.ts), p = n => String(n).padStart(2,'0'), hm = p(d.getHours())+':'+p(d.getMinutes());
+  document.getElementById('upd').textContent =
+    'оновлено '+(new Date().toDateString() === d.toDateString() ? '' : p(d.getDate())+'.'+p(d.getMonth()+1)+' ')+hm;
+  const s = isStale(); document.getElementById('stale').hidden = !s;
+  if(s) document.getElementById('staleT').textContent = document.getElementById('upd').textContent.replace('оновлено ', '');
+}
+setInterval(showAge, 5000);
 async function poll(){
   try{ latest = (await fetch(DB+'/state.json', { cache:'no-store' }).then(r => r.json())) || {}; stamp(); }
   catch(e){ document.getElementById('err').textContent = 'немає звʼязку з даними'; }

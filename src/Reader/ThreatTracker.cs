@@ -1617,6 +1617,8 @@ public sealed class ThreatTracker
                           : t.Kind == ThreatKind.Ballistic && !t.Launch ? TimeSpan.FromMinutes(4)
                           // Х-22/32: 3500–4500 км/г, від кордону до Києва ~6 хв — 4 хв без згадок означає, що вже долетіла.
                           : Kh22Track(t) && !t.Launch ? TimeSpan.FromMinutes(4)
+                          // «Циркони на Бориспіль» (26.12 00:07) — 6–7 тис. км/г, а мітка висіла 7 хв, до наступної хвилі.
+                          : t.Kind == ThreatKind.Missile && !t.Launch && IsHyper(t.Ammo) ? TimeSpan.FromMinutes(4)
                           // Ракета вже долетіла до міста, куди летіла («Ракета на місто», Х-59 з Бєлгородщини на Харків ~4 хв):
                           // без нових згадок 4 хв — влучила / збита, а не висить над містом 10–20 хв (16.12 09:11–09:21 Харків).
                           : t.Kind == ThreatKind.Missile && !t.Launch && !t.Orbit && t.Approach is not null && !t.Glide && t.OrbitingAt(now) ? TimeSpan.FromMinutes(4)

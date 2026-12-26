@@ -58,7 +58,7 @@ public static class AirFleet
     static int _nextId;
     static readonly object _gate = new();
     public static IReadOnlyList<Group> Active { get { lock (_gate) return _groups.ToList(); } }
-    public static void Reset() { lock (_gate) { _groups.Clear(); _nextId = 0; } }
+    public static void Reset() { lock (_gate) { _groups.Clear(); _loneLaunch.Clear(); _nextId = 0; } }
 
     // ── типи ──
     static readonly Regex StratRe = new(@"(?<![\p{L}\d])ту\s*-?\s*(?<m>22|95|160)(?:\s*-?\s*м\s*3|\s*мс|\s*м)?(?![\d])", RegexOptions.IgnoreCase);
@@ -140,6 +140,7 @@ public static class AirFleet
 
     // Новини / огляди, а не політ.
     static readonly Regex NewsRe = new(@"(?:може|можуть|может|могут)\s+(?:застосувати|запустити|применить)|жодної інформації|інформації\s+(?:\S+\s+){0,4}нема|не маю|не фіксуємо|не відмічаємо|без інформації|знищ|уражен|ураж|атак\w*\s+на\s+аеродром|знімк|супутник|fire point|оцінка діяльності|в готовності|сумарний залп|генеральн\w+ штаб|генштаб|вибух\w*\s+на\s+аеродром|збит\w*\s+(?:су|ту|міг)|втрат|минул\w+ доб|за добу|(?<!\p{L})впал[иа]?(?!\p{L})|не\s+долетів|які\s+(?:вранці|вночі|вчора|зранку)|можлив\p{L}*\s+(?:\p{L}+\s+)?(?:виліт|вилет)|готу\p{L}*\s+(?:\p{L}+\s+)?(?:масштабн|масован|комбінован)\p{L}*\s+(?:\p{L}+\s+)?удар|можуть\s+залучити", RegexOptions.IgnoreCase);
+    static readonly Dictionary<string, (string src, DateTime at)> _loneLaunch = new();
     static readonly Regex ActiveRe = new(@"зліт|злет|виліт|вилет|в повітрі|у повітрі|в воздухе|летять|летить|летят|курс|підлітають|підлітає|залітають|над\s|в межах|у межах|в районі|у районі|повертаю|возвращ|(?<![\p{L}])сі(?:в|ли)(?![\p{L}])|приземл|переліт|передислок|пуск|заход|нарізає|прямує|кружля|рубеж|увійшли|відмічено|відмічається|перебува|продовжують|південніше|північніше|акваторі", RegexOptions.IgnoreCase);
     static readonly Regex MoreRe = new(@"(?<![\p{L}])(?:ще|ещё|еще)\s+(?!\d+\s*(?:хв|мин|год|час|км|крилат|ракет|балісти|х-))(?:\d|один|одного|одна|два|дві|двох|три|трьох|чотир|п.ять|пар|груп|борт|з\s+(?:\d|двох|трьох))|нов(?:их|і)\s+борт|друг(?:а|ої)\s+груп", RegexOptions.IgnoreCase);
     static readonly Regex LandedRe = new(@"(?<![\p{L}])(?:сіл[иа]|сів|сели|сел)(?![\p{L}])|приземл|повернул(?:ися|ись|ись)|на аеродромах базування", RegexOptions.IgnoreCase);
@@ -547,6 +548,13 @@ public static class AirFleet
         // На рубежах / підлітають до рубежів у X — то вони вже біля X.
         if (pos is null && dest is { } dd && (ph is Phase.Lines or Phase.Launched || Regex.IsMatch(t, @"підлітають|підлітає|залітають|подлетают|заходят|заходять", RegexOptions.IgnoreCase)))
             pos = dd;
+        // «Ту-160 здійснили пуски крилатих ракет. Підліт ближче до 10-ї ранку!» (25.12 13:51, один канал, перемир'я, жодного борту в
+        // повітрі) — «пуски ракет» до вечора. Пуски без відомого вильоту й місця чекають другого каналу (20 хв).
+        if (g is null && strategic && ph is Phase.Launched && pos is null && from is null)
+        {
+            bool second = _loneLaunch.TryGetValue(type, out var ll) && ll.src != src && now - ll.at < TimeSpan.FromMinutes(20);
+            if (!second) { _loneLaunch[type] = (src, now); return false; }
+        }
         bool created = false;
         if (g is null)
         {

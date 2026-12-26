@@ -3074,11 +3074,14 @@ _ = Task.Run(async () =>
                 dirty = true;
             }
             if (AirFleet.Sweep(DateTime.Now)) dirty = true; // літаки сіли / давно мовчать
-            if (dirty || tracker.Active.Count > 0) MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now);
+            // Тиша теж пишеться раз на хвилину: час стану — ознака, що сервер живий (сайт, застосунок і сторож дивляться на нього).
+            if (dirty || tracker.Active.Count > 0 || Watchdog.Idle > TimeSpan.FromSeconds(60)) MapWriter.Write(MapPath, tracker, MyDistrict, DateTime.Now);
         }
         catch { /* пульс не должен ронять слушателя */ }
     }
 });
+
+Watchdog.Start(TimeSpan.FromMinutes(5)); // 🐕 карту не пишуть 5 хв — процес завис
 
 // ── Сторож зв'язку (keepalive + автоперепідключення) ─────────────────────────
 // Пасивний слухач сам НЕ переконектиться, якщо сокет тихо обірвався (як 11.09 о 20:20):

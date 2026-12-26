@@ -862,6 +862,19 @@ public sealed class SourceHub
         => _ballPts.Exists(b => at - b.at < TimeSpan.FromMinutes(4) && at >= b.at && ThreatGeo.Km(b.pos, pos) <= km);
     static readonly Regex TargetWord = new(@"(?<!\p{L})(?:ціл|цел)\p{L}*", RegexOptions.IgnoreCase);
 
+    // Перемир'я 24–25.12: «над Києвом різдвяна зоря з'явиться о 16:02», «Браконьєр застрелив лося на Житомирщині», «1765 день війни —
+    // ще один день до Перемоги» ставали «Ціллю» над Києвом, Житомирщиною й селом Перемога: є «над/на + місце», а типу нема.
+    static readonly Regex NewsWord = new(@"різдв|рождеств|святвеч|новорічн|новогодн|(?<!\p{L})(?:зірк|зор[яіею]|зорян|куть?[яіею]|щедрик|санта|ялинк)\p{L}*|день\s+війни|перемир|перемоги(?!\p{L})|мапи\s+deep|deepstate|інфільтрац|штурм\p{L}*\s+(?:противник|ворог|росі)|добр\p{L}*\s+(?:\p{L}+\s+)?(?:ранку|ранок|дня|день|вечора|вечір)", RegexOptions.IgnoreCase);
+    static readonly Regex LiveWord = new(@"(?<!\p{L})(?:ціл|цел[иьяе]|реак|шах|бпла|дрон|мопед|балалайк|турб|косилк|ударн|ракет|каб|балі?ст|баллист|швидк|крилат|крылат|fpv|фпв|молн|ланцет|зал[аиу](?!\p{L})|орлан|supercam|розвід|развед|борт|літак|самол|пуск|вибух|взрыв|загроз|угроз|тривог|тревог|відбій|отбой|чисто|увага|уваж|вниман|обереж|осторож|укрит|безпечн|курс|вектор|конус|напрям|направл|далі|дал[еь]|прол|прям|летить|летят|летит|летіл|леті|лете|доле|поле|зале|залі|захо|зайш|вход|вхід|кружля|круж|коло|маневр|доверт|заверт|підверт|розвер|разверн|рух|підл|подл|перел|повз|мимо|через|гуд|гул|чут|чує|слыш|бачу|видно|мінус|минус|збит|сбит|ппо|пво|висот|высот|низьк|низк|спуск|пікір|пике|повтор|знов|опять|ще(?!\p{L})|еще|ещё|нов(?:ий|а|і)(?!\p{L})|цей|ця|інш|перш|перв|друг|трет|один|одна|продовж|з'яв|з’яв|зʼяв|зник|пропа|фікс|фикс|локац|радар|сушк|бляд|кр(?!\p{L})|мкр|рсзв|град(?!\p{L})|артил|герань|гербер|бандер|циркон|іскандер|калібр|в\s+бік|рн(?!\p{L})|р-н|район\p{L}*)|(?<![\d:.])\d{1,2}\s+(?:на|біля|над|в|у|повз|до|з|із|від|от|(?-i:\p{Lu}))(?!\p{Ll})|\d\s*[хx](?!\p{L})|(?<!\p{L})[хx]-?\d\d|🚀|🛵|🏍|✈|🛩|⚠", RegexOptions.IgnoreCase);
+    static readonly Regex WeaponSaid = new(@"(?<!\p{L})(?:ціл[ьіея]|цел[иь]|реактив|шах|бпла|дрон|мопед|ракет|каб|балі?ст|баллист|швидкісн|крилат|fpv|фпв|молні|курс|летить|летят|летит|підл[іе]т|пуск)|🚀|🛵|🏍", RegexOptions.IgnoreCase);
+    static int WordsIn(string s) => Regex.Matches(s, @"\p{L}{2,}").Count;
+    /// Рядок без слова про ціль, зброю чи рух — звичайна новина чи вітання, а не «Ціль» на карті.
+    static bool ProseNews(ThreatEvent e, string clean) =>
+        e.Kind is ThreatKind.Target or ThreatKind.Unknown && e.Extra is null && !WeaponSaid.IsMatch(e.Raw)
+        && (NewsWord.IsMatch(clean) && !WeaponSaid.IsMatch(clean) && WordsIn(clean) >= 3
+            || NewsWord.IsMatch(e.Raw)
+            || WordsIn(e.Raw) >= 8 && !LiveWord.IsMatch(e.Raw) && !WeaponSaid.IsMatch(clean));
+
     static TimeSpan CtxTtl(ThreatKind k) => k switch
     {
         ThreatKind.Kab => TimeSpan.FromMinutes(2),       // КАБ летить ~1–2 хв
@@ -1355,6 +1368,8 @@ public sealed class SourceHub
                 // лише загроза («Підвищена загроза балістики на Київ») — попередження.
                 .Where(e => !(e.Kind == ThreatKind.Ballistic && (e.City == null || Slang.BallisticThreat(e.Raw))))
                 .ToList();
+            if (events.Count > 0 && events.RemoveAll(e => ProseNews(e, clean)) > 0 && events.Count == 0)
+            { st.News++; return new(HubVerdict.News, [], "новина без цілі"); }
             // «По балістиці чисто. ⏎ Дніпрята, стан справ?» (15.12 20:29 @veselyy_pivden) — відбій, а не балістика на село Дніпряни.
             if (ThreatTracker.BallisticClear.IsMatch(clean) || ThreatTracker.MissileClear.IsMatch(clean))
             {
@@ -1486,6 +1501,9 @@ public sealed class SourceHub
                         && Locate(head.Groups[1].Value, rawObl ?? ev.Oblast, src, bare, out bool headName) is { } hg && headName)
                         g = hg;
                     // «🏍 Чернігів: Реактивний БпЛА в напрямку міста», «Суми - вибухи. Ще БПЛА над містом».
+                    // «Синельникове, Дніпропетровщина ⏎ Зала над містом» (25.12 13:02 @shahedradar) — Синельникове, а не «Шахед» над Києвом.
+                    else if (cityWord && Regex.Match(clean, @"^\W*(\p{Lu}[\p{L}'’ʼ\- ]{2,24}?),\s*(\p{Lu}\p{L}+(?:щина|ччина))\s*\n") is { Success: true } ho
+                             && Geo.Canonical(ho.Groups[2].Value) is { } hob && PlaceFinder.FindIn(ho.Groups[1].Value, hob) is { } hp) g = hp;
                     else if (cityWord && HeadCity(clean) is { } hc) g = hc;
                     // Міський канал: «Швидкісна на МІСТО‼️» (@monitor1654), «Цель на город» (@cxidua) — це Харків, навіть якщо
                     // щойно писали про шахед біля Берестина (5.12 11:46: ракету на Харків поставило в Берестин).
@@ -1561,12 +1579,19 @@ public sealed class SourceHub
                 var kind = ev.Kind;
                 var extra = ev.Extra;
                 // «Невстановлена ціль біля Нововоронцовки» — саме «ціль», а не ракета за замовчуванням (23.12 11:23: на карті «Х-22»).
-                if (kind == ThreatKind.Missile && !RocketSaid.IsMatch(clean) && Regex.IsMatch(ev.Raw, @"(?:невстановлен|невизначен|невідом|неизвестн)\p{L}*\s+(?:ціл|цел|тип)", RegexOptions.IgnoreCase))
+                if (kind == ThreatKind.Missile && !RocketSaid.IsMatch(clean) && Regex.IsMatch(ev.Raw, @"(?:невстановлен|невизначен|невідом|неизвестн|як(?:а|і)сь|какая-то)\p{L}*\s+(?:ціл|цел|тип)|(?:ціл|цел)\p{L}*\s+(?:як(?:а|і)сь|какая-то)", RegexOptions.IgnoreCase))
                 { kind = ThreatKind.Target; extra = null; }
                 ThreatKind DroneCtx() => _ctxDrone.TryGetValue(src.User, out var cd) && at - cd < TimeSpan.FromMinutes(25) ? ThreatKind.Drone : ThreatKind.Target;
                 // Голе «Дальник», «1 Ставкове ⏎ 1 Більськ»: тип BareNames узяв із контексту каналу.
                 if (bare && kind == ThreatKind.Missile && !RocketSaid.IsMatch(clean) && WeaponCatalog.Match(clean) is null && !text.Contains("🚀") && RocketCtxFar(src, pos, at))
                 { kind = DroneCtx(); extra = null; }
+                // «Городня/Сновськ 2» (26.12 00:10 @taktychna_rukavuchkaa) посеред балістики на Київ, а за хвилину до того інші писали «2 реактивні
+                // над Городнею» — це вони, а не крилата ракета, що 4 хв стоїть над Городнею.
+                // Лише з кількістю в кінці й без ракет поруч за 15 хв; саму назву не чіпаємо: «Бобровиця ⏎ Повторює курс попереднього» 14.12 була балістикою.
+                if (bare && Regex.IsMatch(clean, @"(?<!\d)\d{1,2}\s*$") && kind == ThreatKind.Missile && !RocketSaid.IsMatch(clean) && WeaponCatalog.Match(clean) is null && !text.Contains("🚀")
+                    && _clusters.Values.Any(x => x.Ev?.Kind == ThreatKind.Drone && at - x.Last <= TimeSpan.FromMinutes(8) && ThreatGeo.Km(x.Pos, pos) <= 15)
+                    && !_clusters.Values.Any(x => x.Ev?.Kind is ThreatKind.Missile or ThreatKind.Ballistic && at - x.Last <= TimeSpan.FromMinutes(15) && ThreatGeo.Km(x.Pos, pos) <= 60))
+                { kind = ThreatKind.Drone; extra = null; }
                 // Канал сам назвав інший тип («КАБи пролітають Запасне…», «Реактив пройшов Адріанівку») — його «щойно про балістику»
                 // скінчилось (14.12 14:33 «Повз Комишуваху на Оленівку» після «Швидкісна на Біленьке» ставало балістикою).
                 if (ev.Kind is ThreatKind.Kab or ThreatKind.Drone) _ballCh.Remove(src.User);
@@ -2057,7 +2082,7 @@ public sealed class SourceHub
     (string name, double lat, double lon)? Locate(string phrase, string? oblast, SourceInfo src, bool bare, out bool hadName)
     {
         var g = LocateCore(phrase, oblast, src, bare, out hadName);
-        if (g is { name: "Оболонь", lat: > 50 }) return g; // район Києва — запасний довідник не підміняє його чернігівським Оболонням
+        if (g is { name: "Оболонь", lat: > 50 } or { name: "Дніпро (Київ)" }) return g; // район Києва — запасний довідник не підміняє його чернігівським Оболонням
         // «Бере курс до Михайлівки» (18.12 08:54 @eyes_everywhere_ua) за хвилину після «Вільнянськ» — Михайлівка за 13 км
         // від Вільнянська, а не тезка з Cities.cs за 75 км (шахед «стрибав» на південь області, далі губився слід).
         // Лише село, не обласний центр / велике місто, і лише коли канал щойно (≤ 5 хв) ставив мітку поруч.
@@ -2167,6 +2192,12 @@ public sealed class SourceHub
             phrase = rnm.Groups[1].Value;
         var vars = PlaceVariants(phrase, out var hint, out bool hromada, split: bare);
         if (vars.Count == 0) { hadName = false; return null; }
+        // «ДНІПРО» київського каналу (26.12 02:14 @kyiv_airdef, посеред балістики на Київ) — річка, а не місто: «Ракета» 10 хв стояла над Дніпром.
+        // Лише коли ракети щойно (≤ 3 хв) були над Києвом, а над містом Дніпро — нічого: «Дніпро - тривога, летить розвід-дрон» — таки місто.
+        if (bare && src.Oblasts is ["Київська"] && Regex.IsMatch(phrase.Trim(), @"^Дн[іе]пр(?:о|а|у|ом)?\W*$", RegexOptions.IgnoreCase)
+            && _clusters.Values.Any(x => x.Ev?.Kind is ThreatKind.Missile or ThreatKind.Ballistic && _postAt - x.Last <= TimeSpan.FromMinutes(3) && ThreatGeo.Km(x.Pos, (50.45, 30.52)) <= 40)
+            && !_clusters.Values.Any(x => _postAt - x.Last <= TimeSpan.FromMinutes(5) && ThreatGeo.Km(x.Pos, (48.465, 35.046)) <= 40))
+            return ("Дніпро (Київ)", 50.447, 30.566);
         // Оболонь від чернігівського каналу посеред залпу по Києву (22.12 23:03) — район Києва, а не Оболоння на Чернігівщині; полтавська — своя.
         // «Перші над Києвом» сумського каналу (23.12 10:52) — столиця: чергування і/є в назві пошук не ловив, а свій край каналу її відкидав.
         if (Regex.IsMatch(phrase.Trim(), @"^(?:Києв(?:ом|а|у|і)|Київ|Киев(?:ом|а|у|е)?)$", RegexOptions.IgnoreCase) && ThreatGeo.Resolve("Київ") is { } kyivCity) return kyivCity;
