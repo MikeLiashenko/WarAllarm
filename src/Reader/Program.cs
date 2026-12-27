@@ -1187,11 +1187,12 @@ if (args.Length >= 1 && args[0].Equals("channeltest", StringComparison.OrdinalIg
     return;
 }
 
-using var client = new Client(Config);
-// FLOOD_WAIT при вході: чекати самому (до 15 хв), а не падати — інакше рестарт контейнера
-// знову просить код і Telegram подовжує паузу.
-client.FloodRetryThreshold = 900;
-var me = await client.LoginUserIfNeeded();
+// qrtest: як виглядає QR входу (офлайн)
+if (args.Length >= 1 && args[0].Equals("qrtest", StringComparison.OrdinalIgnoreCase))
+{ Console.Write(TgLogin.Render(args.Length > 1 ? args[1] : "tg://login?token=" + new string('A', 48))); return; }
+
+using var client = await TgLogin.Connect(Config);
+var me = client.User;
 Console.WriteLine($"✅ Вошли как: {me.first_name} {me.last_name} (@{me.username})\n");
 
 // 🌙 Збирати підсумок ночі — по одному (спільні BallLog / канали звітів; Telegram лімітує історію).
@@ -4120,6 +4121,7 @@ string? Config(string what) => what switch
     "api_id"            => Secret("api_id"),
     "api_hash"          => Secret("api_hash"),
     "phone_number"      => Secret("phone_number"),
+    "user_id"           => OperatingSystem.IsWindows() ? null : "-1", // сервер: акаунт — той, що в сесії (вхід по QR)
     "verification_code" => AskOrFile("Код подтверждения из Telegram: ", "telegram_code.txt"),
     "password"          => AskOrFile("Пароль 2FA (Enter, если нет): ", "telegram_password.txt"),
     _                   => null

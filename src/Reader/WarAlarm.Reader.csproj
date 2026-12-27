@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="WTelegramClient" Version="4.4.7" />
+    <!-- QR for logging in to Telegram on the server (TgLogin.cs). -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
     <!-- Renders the threat map to a PNG for the Telegram bot (/map). -->
     <PackageReference Include="SkiaSharp" Version="2.88.8" />
     <!-- Linux server (Docker): native libSkiaSharp; fonts come from the image (fonts-dejavu). -->

@@ -43,3 +43,10 @@ src/Reader/citysim_*.jpg
 # Полігон: звіт про баги (генерується)
 src/Reader/polygon-bugs.md
 polygon-bugs.md
+
+# Telegram login on the server (TgLogin.cs)
+*.session.old
+telegram_login*.txt
+telegram_qr.txt
+telegram_code.txt
+telegram_password.txt

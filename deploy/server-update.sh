@@ -10,7 +10,7 @@ DIR=/opt/waralarm
 command -v docker >/dev/null || { echo "🐳 Ставлю Docker …"; curl -fsSL https://get.docker.com | sudo sh; }
 sudo mkdir -p "$DIR/data"
 cd "$DIR"
-[ -f data/WTelegram.session ] || echo "⚠ Немає $DIR/data/WTelegram.session — Telegram попросить код входу."
+[ -f data/WTelegram.session ] || echo "⚠ Немає $DIR/data/WTelegram.session — скрипт покаже QR для входу в Telegram."
 [ -f data/secrets.local.txt ] || echo "⚠ Немає $DIR/data/secrets.local.txt — без нього Reader не стартує."
 
 echo "⬇ Завантажую свіжу збірку …"
@@ -27,27 +27,58 @@ START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sudo docker compose up -d --build --force-recreate
 sudo docker image prune -f >/dev/null 2>&1 || true
 
-# Чекаємо вхід. Якщо Telegram просить код/пароль — питаємо тут і кладемо у data/ (програма його підхопить).
-# Якщо SSH обірветься — не страшно: контейнер чекає 30 хв, код можна дописати пізніше:
-#   echo КОД | sudo tee /opt/waralarm/data/telegram_code.txt
-echo "⏳ Чекаю на вхід у Telegram (до 10 хв; FLOOD_WAIT програма перечікує сама) …"
-asked_code=0; asked_pw=0
-for i in $(seq 1 200); do
+# Чекаємо вхід. Сесія жива — секунди. Сесії немає — показуємо QR (код не потрібен, його Telegram може й не прислати).
+# Стан пише програма (TgLogin.cs): data/telegram_login_state.txt = wait / qr / code / flood N / error … / ok.
+echo "⏳ Чекаю на вхід у Telegram …"
+st() { sudo cat "data/$1" 2>/dev/null || true; }
+put() { printf '%s' "$2" | sudo tee "data/$1" >/dev/null; }
+how=qr; shown=""; asked_code=0; asked_pw=0; t0=$SECONDS; seen=""
+while [ $((SECONDS-t0)) -lt 900 ]; do
   L="$(sudo docker compose logs --no-log-prefix --since "$START" 2>/dev/null || true)"
   if grep -q "Вошли как" <<<"$L"; then break; fi
-  if grep -q "telegram_password.txt" <<<"$L" && [ $asked_pw = 0 ]; then
-    read -rsp "🔐 Пароль 2FA Telegram: " pw </dev/tty; echo
-    printf '%s' "$pw" | sudo tee data/telegram_password.txt >/dev/null; asked_pw=1
-  elif [ "$(grep -c "telegram_code.txt" <<<"$L")" -gt "$asked_code" ]; then
-    echo "📲 Telegram надіслав код входу (у застосунку Telegram, чат «Telegram»)."
-    read -rp "🔢 Введи код: " code </dev/tty
-    printf '%s' "$code" | sudo tee data/telegram_code.txt >/dev/null; asked_code=$((asked_code+1))
+  S="$(st telegram_login_state.txt)"
+  # Пароль 2FA (хмарний) — питають після QR так само, як після коду.
+  if [ "$(grep -c "чекаю.*telegram_password.txt" <<<"$L" || true)" -gt "$asked_pw" ]; then
+    asked_pw=$((asked_pw+1)); echo
+    read -rsp "🔐 Хмарний пароль Telegram (двоетапна перевірка): " pw </dev/tty; echo
+    put telegram_password.txt "$pw"; echo "⏳ Перевіряю …"; sleep 3; continue
   fi
-  sleep 3
+  if [ "$(grep -c "чекаю.*telegram_code.txt" <<<"$L" || true)" -gt "$asked_code" ]; then
+    asked_code=$((asked_code+1))
+    echo "📲 Код — у застосунку Telegram, чат «Telegram» (не SMS)."
+    read -rp "🔢 Введи код: " code </dev/tty
+    put telegram_code.txt "$code"; sleep 3; continue
+  fi
+  case "$S" in
+    wait) if [ -z "$(st telegram_login.txt)" ]; then put telegram_login.txt "$how"; fi ;;
+    flood*|error*) if [ "$S" != "$seen" ]; then
+        seen="$S"
+        case "$S" in
+          flood*) echo "⏳ Telegram просить зачекати ${S#flood } хв (спосіб: $how)." ;;
+          *) echo "⚠ Вхід не вдався: ${S#error }" ;;
+        esac
+        [ "$how" = code ] && { echo "↩ Повертаюсь до QR."; how=qr; }
+      fi ;;
+    qr) Q="$(st telegram_qr.txt)"
+      if [ -n "$Q" ] && [ "$Q" != "$shown" ]; then
+        shown="$Q"; clear 2>/dev/null || true
+        printf '%s\n\n' "$Q"
+        echo "📱 На телефоні: Telegram → Налаштування → Пристрої → Підключити пристрій → наведи камеру на цей QR."
+        echo "   Телефон має бути з ТИМ акаунтом, яким радар читає канали. QR сам міняється кожні ~30 с."
+        echo "   Не вміщається? Збільш вікно або зменш шрифт. Увійти кодом замість QR: натисни  k"
+      fi ;;
+  esac
+  key=""; read -rsn1 -t 2 key 2>/dev/null </dev/tty || sleep 1
+  if [ "$key" = k ] && [ "$how" = qr ]; then
+    how=code; echo "🔁 Перемикаю на вхід кодом …"
+    put telegram_login.txt code
+    START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; asked_code=0; asked_pw=0
+    sudo docker compose restart -t 5 >/dev/null 2>&1 || true
+  fi
 done
 sudo docker compose logs --tail 15
 if sudo docker compose logs --since "$START" 2>/dev/null | grep -q "Вошли как"; then
   echo "✅ Готово, Reader працює. Логи:  cd $DIR && sudo docker compose logs -f"
 else
-  echo "⚠ Входу ще немає. Подивись логи вище або:  cd $DIR && sudo docker compose logs --tail 30"
+  echo "⚠ Входу ще немає. Програма чекає — просто запусти цю команду ще раз. Логи:  cd $DIR && sudo docker compose logs --tail 30"
 fi
