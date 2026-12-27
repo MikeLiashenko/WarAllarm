@@ -220,6 +220,74 @@ public static class AreaLog
         }
     }
 
+    /// 🩹 Пости за час, коли сервер лежав (GapFill): історія дірки будується наново. Повторний виклик нічого не подвоює.
+    /// Повертає, скільки тривог додано.
+    public static int FillHole(DateTime from, DateTime to, IEnumerable<(DateTime at, string text)> posts)
+    {
+        var edge = TimeSpan.FromMinutes(60); // останній пост цього каналу буває трохи раніше за край дірки
+        lock (Gate)
+        {
+            void Mark(Span s) { Dirty.Add((s.Obl, Day(s.Start))); _changed = true; }
+            string K(Span s) => s.Obl + "|" + s.Unit;
+            foreach (var s in Spans.Where(s => s.Start > from && s.Start < to).ToList())
+            {
+                Mark(s); Spans.Remove(s);
+                if (Open.TryGetValue(K(s), out var o) && o == s) Open.Remove(K(s));
+            }
+            foreach (var n in Notes.Where(n => n.At > from && n.At < to).ToList()) { Dirty.Add((n.Obl, Day(n.At))); Notes.Remove(n); }
+            // Тривоги, що йшли, коли сервер ліг: закрито «на останньому пості» або вже після старту — справжній відбій у дірці.
+            var carry = new Dictionary<string, Span>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in Spans.Where(s => s.Start <= from && (s.End is null || s.End >= from - edge)).OrderBy(s => s.Start)) carry[K(s)] = s;
+            var loc = new Dictionary<string, Span>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int added = 0;
+            foreach (var (at, text) in posts)
+            {
+                if (at <= from || at >= to) continue;
+                var (units, notes) = Parse(text);
+                foreach (var u in units)
+                {
+                    var key = u.Obl + "|" + u.Name;
+                    if (u.State == State.Off)
+                    {
+                        if (loc.Remove(key, out var l)) { l.End = at; continue; }
+                        if (carry.Remove(key, out var c))
+                        {
+                            c.End = at; Mark(c);
+                            if (Open.TryGetValue(key, out var o) && o == c) Open.Remove(key);
+                        }
+                        continue;
+                    }
+                    int lvl = u.State == State.Red ? 2 : 1;
+                    if (loc.TryGetValue(key, out var open)) { open.Level = Math.Max(open.Level, lvl); continue; }
+                    // Йшла й далі йде (закрита вже після старту / досі відкрита) — це підвищення рівня, а не нова тривога.
+                    if (carry.TryGetValue(key, out var going) && (going.End is null || going.End >= to)) { going.Level = Math.Max(going.Level, lvl); Mark(going); continue; }
+                    carry.Remove(key);
+                    var s = new Span { Obl = u.Obl, Unit = u.Name, Lat = u.Lat, Lon = u.Lon, Start = at, Level = lvl };
+                    loc[key] = s; Spans.Add(s); Mark(s); added++;
+                }
+                foreach (var n in notes)
+                {
+                    if (!seen.Add($"{n.obl}|{n.place}|{n.kind}|{at.Ticks / TimeSpan.FromMinutes(10).Ticks}")) continue;
+                    Notes.Add(new Note(n.obl, at, n.kind, n.place, n.lat, n.lon));
+                    Dirty.Add((n.obl, Day(at))); _changed = true;
+                }
+            }
+            // Ще триває на краю: продовження вже завів живий потік (звірка з API, старт ~ часом запуску) — зшиваємо в одну.
+            foreach (var (key, s) in loc)
+            {
+                var next = Spans.Where(x => x != s && K(x).Equals(key, StringComparison.OrdinalIgnoreCase) && x.Start >= to && x.Start <= to.AddMinutes(10)).MinBy(x => x.Start);
+                if (next is null) { s.End = to; continue; }
+                Mark(next);
+                next.Start = s.Start; next.Level = Math.Max(next.Level, s.Level);
+                Mark(next); Spans.Remove(s); added--;
+            }
+            Spans.Sort((a, b) => a.Start.CompareTo(b.Start));
+            Notes.Sort((a, b) => a.At.CompareTo(b.At));
+            return added;
+        }
+    }
+
     static void CloseAll(DateTime at)
     {
         foreach (var sp in Open.Values)

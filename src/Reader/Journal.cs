@@ -29,6 +29,41 @@ public static class Journal
     public static void Post(string ch, int id, DateTime at, string text) =>
         Write(new { t = at.ToString("HH:mm:ss"), ch, id, kind = "post", text });
 
+    static readonly System.Text.RegularExpressions.Regex HeadTime = new(@"^\{""t"":""(\d\d:\d\d:\d\d)""");
+    /// Час рядка журналу — без розбору JSON (файли великі, сервер слабкий).
+    public static TimeSpan? TimeOf(string line) =>
+        HeadTime.Match(line) is { Success: true } m && TimeSpan.TryParse(m.Groups[1].Value, out var t) ? t : null;
+
+    /// Рядки файлу, у який саме зараз може писати живий потік.
+    public static IEnumerable<string> Lines(string file)
+    {
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var sr = new StreamReader(fs);
+        while (sr.ReadLine() is { } l) yield return l;
+    }
+
+    /// Дописати пропущені пости в журнал дня — за часом, без повторів (GapFill).
+    public static void Merge(DateTime day, IEnumerable<(DateTime at, string ch, int id, string text)> posts)
+    {
+        lock (Gate)
+        {
+            Directory.CreateDirectory(Dir);
+            var path = Path.Combine(Dir, $"{day:yyyy-MM-dd}.jsonl");
+            var old = File.Exists(path) ? File.ReadAllLines(path) : [];
+            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var id = new System.Text.RegularExpressions.Regex(@"""ch"":""([^""]+)"",""id"":(\d+),""kind"":""post""");
+            foreach (var l in old) if (id.Match(l) is { Success: true } m) have.Add(m.Groups[1].Value + "/" + m.Groups[2].Value);
+            var rows = new List<(TimeSpan t, string line)>(old.Length);
+            var last = TimeSpan.Zero;
+            foreach (var l in old) { last = TimeOf(l) ?? last; rows.Add((last, l)); }
+            foreach (var p in posts)
+                if (have.Add(p.ch + "/" + p.id))
+                    rows.Add((p.at.TimeOfDay, JsonSerializer.Serialize(new { t = p.at.ToString("HH:mm:ss"), ch = p.ch, id = p.id, kind = "post", text = p.text }, Opt)));
+            File.WriteAllLines(path + ".tmp", rows.OrderBy(r => r.t).Select(r => r.line)); // OrderBy стабільний
+            File.Move(path + ".tmp", path, true);
+        }
+    }
+
     /// Що хаб зрозумів із поста: вердикт, примітка, цілі з місцями.
     public static void Hub(string ch, int id, HubResult r) =>
         Write(new

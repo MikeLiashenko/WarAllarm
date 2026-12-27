@@ -50,3 +50,5 @@ telegram_login*.txt
 telegram_qr.txt
 telegram_code.txt
 telegram_password.txt
+src/Reader/gapfill.json
+src/Reader/area_log.json

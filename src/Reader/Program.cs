@@ -773,6 +773,15 @@ if (args.Length >= 1 && args[0].Equals("arealog", StringComparison.OrdinalIgnore
     return;
 }
 
+// ── 🩹 Закрити дірки журналу в поточній теці (без Telegram; НЕ поруч із живим ридером):  dotnet run -- gapfill
+if (args.Length >= 1 && args[0].Equals("gapfill", StringComparison.OrdinalIgnoreCase))
+{
+    AreaLog.Load();
+    Console.WriteLine(await GapFill.Run(DateTime.Now) ? "✅ Дірок немає" : "⚠ Не все дочитано");
+    AreaLog.Save();
+    return;
+}
+
 // ── Тест сленгу (оффлайн): що розуміємо з живих постів.   dotnet run -- slang
 if (args.Length >= 1 && args[0].Equals("slang", StringComparison.OrdinalIgnoreCase))
 {
@@ -1274,6 +1283,7 @@ else
 var botToken = SecretOpt("telegram_bot_token");
 // 📈 Історія тривог по районах (аналітика «моїх місць» у застосунку й боті).
 AreaLog.Start(() => MapWriter.Publisher);
+GapFill.Start(); // 🩹 дірки після простою сервера
 TargetLog.Start(() => MapWriter.Publisher); // 🎯 усі типи цілей за днями — мапа «Підсумків»
 
 if (!string.IsNullOrWhiteSpace(botToken))
