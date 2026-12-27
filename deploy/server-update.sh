@@ -77,7 +77,9 @@ while [ $((SECONDS-t0)) -lt 900 ]; do
   fi
 done
 sudo docker compose logs --tail 15
-if sudo docker compose logs --since "$START" 2>/dev/null | grep -q "Вошли как"; then
+# Не «logs | grep -q»: grep виходить на першому збігу, logs падає від SIGPIPE, і pipefail писав «Входу ще немає» після успішного входу.
+L="$(sudo docker compose logs --no-log-prefix --since "$START" 2>/dev/null || true)"
+if grep -q "Вошли как" <<<"$L"; then
   echo "✅ Готово, Reader працює. Логи:  cd $DIR && sudo docker compose logs -f"
 else
   echo "⚠ Входу ще немає. Програма чекає — просто запусти цю команду ще раз. Логи:  cd $DIR && sudo docker compose logs --tail 30"
